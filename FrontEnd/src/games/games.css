@@ -1232,3 +1232,13 @@
 }
 .u-sheet { flex: none; color: var(--muted); font-size: 0.75rem; }
 .unit-row.open { flex-wrap: wrap; }
+
+/* Enhancement text, shown when a unit is opened. */
+.u-enh-text {
+  flex: 1 1 100%;
+  margin: 0;
+  padding-top: 8px;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}

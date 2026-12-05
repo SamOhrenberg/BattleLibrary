@@ -28,6 +28,7 @@ public sealed record PublicListDto(
     int EntryCount,
     bool Featured,
     bool AiEdited,
+    bool AiRead,
     DateTimeOffset UpdatedAt);
 
 public sealed record PublicProfileDto(

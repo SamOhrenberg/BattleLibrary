@@ -29,6 +29,10 @@ public class ListEntry : Entity
     // standalone. Cleared if the target is removed.
     public Guid? AttachedToEntryId { get; set; }
 
+    // The transport this entry rides in; null when not embarked. Only standalone
+    // entries hold it: units attached to one ride with it.
+    public Guid? EmbarkedInEntryId { get; set; }
+
     // Unit points plus enhancement points.
     public int Cost => (Points ?? 0) + Enhancements.Sum(e => e.Points ?? 0);
 }

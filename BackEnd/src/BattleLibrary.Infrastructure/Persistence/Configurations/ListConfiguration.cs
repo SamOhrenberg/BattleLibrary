@@ -111,6 +111,7 @@ internal static class DatasheetMapping
     {
         d.Ignore(x => x.IsEmpty);
         d.OwnsMany(x => x.Stats);
+        d.OwnsMany(x => x.StatLines, l => l.OwnsMany(x => x.Stats));
         d.OwnsMany(x => x.Abilities);
         d.OwnsMany(x => x.Weapons, w => w.OwnsMany(x => x.Stats));
     }

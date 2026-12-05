@@ -47,6 +47,7 @@ public class GameUnit
 
     public bool IsWarlord { get; set; }
     public string? EnhancementName { get; set; }
+    public List<EntryEnhancement> Enhancements { get; set; } = [];
     public int Points { get; set; }
     public List<string> Wargear { get; set; } = [];
     public Datasheet? Datasheet { get; set; }

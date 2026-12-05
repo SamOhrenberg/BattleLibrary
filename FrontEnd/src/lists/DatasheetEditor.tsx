@@ -18,51 +18,95 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
   const setAt = <T,>(items: T[], i: number, value: T) => items.map((x, j) => (j === i ? value : x))
   const dropAt = <T,>(items: T[], i: number) => items.filter((_, j) => j !== i)
 
-  const statCount = draft.stats.filter((s) => s.value.trim()).length
+  const filled = (stats: DatasheetStat[]) => stats.some((s) => s.value.trim())
+  const statCount = (filled(draft.stats) ? 1 : 0) + draft.statLines.filter((l) => filled(l.stats)).length
   const kwCount = splitKeywords(draft.keywords).length + splitKeywords(draft.factionKeywords).length
 
   return (
     <div className="ds-editor">
       <Section title={system.enhancementsLabel} count={draft.enhancements.length}>
         {draft.enhancements.map((e, i) => (
-          <div className="ds-row" key={i}>
-            <input
-              className="ds-grow"
-              value={e.name}
-              maxLength={200}
-              placeholder={system.enhancementLabel}
-              aria-label={`${system.enhancementLabel} name`}
-              onChange={(ev) => patch({ enhancements: setAt(draft.enhancements, i, { ...e, name: ev.target.value }) })}
+          <div className="ds-card" key={i}>
+            <div className="ds-row">
+              <input
+                className="ds-grow"
+                value={e.name}
+                maxLength={200}
+                placeholder={system.enhancementLabel}
+                aria-label={`${system.enhancementLabel} name`}
+                onChange={(ev) => patch({ enhancements: setAt(draft.enhancements, i, { ...e, name: ev.target.value }) })}
+              />
+              <input
+                className="ds-pts"
+                inputMode="numeric"
+                value={e.points}
+                placeholder="Pts"
+                aria-label={`${system.enhancementLabel} points`}
+                onChange={(ev) => patch({ enhancements: setAt(draft.enhancements, i, { ...e, points: digits(ev.target.value) }) })}
+              />
+              <RemoveButton label={`Remove ${system.enhancementLabel.toLowerCase()}`} onClick={() => patch({ enhancements: dropAt(draft.enhancements, i) })} />
+            </div>
+            <textarea
+              rows={2}
+              value={e.text}
+              maxLength={3000}
+              placeholder="What it does (optional)"
+              aria-label={`${system.enhancementLabel} text`}
+              onChange={(ev) => patch({ enhancements: setAt(draft.enhancements, i, { ...e, text: ev.target.value }) })}
             />
-            <input
-              className="ds-pts"
-              inputMode="numeric"
-              value={e.points}
-              placeholder="Pts"
-              aria-label={`${system.enhancementLabel} points`}
-              onChange={(ev) => patch({ enhancements: setAt(draft.enhancements, i, { ...e, points: digits(ev.target.value) }) })}
-            />
-            <RemoveButton label={`Remove ${system.enhancementLabel.toLowerCase()}`} onClick={() => patch({ enhancements: dropAt(draft.enhancements, i) })} />
           </div>
         ))}
         <button
           type="button"
           className="link-button ds-add"
-          onClick={() => patch({ enhancements: [...draft.enhancements, { name: '', points: '' }] })}
+          onClick={() => patch({ enhancements: [...draft.enhancements, { name: '', points: '', text: '' }] })}
         >
           + {system.enhancementLabel}
         </button>
       </Section>
 
-      <Section title="Stat line" count={statCount}>
+      <Section title="Stat lines" count={statCount}>
         <StatGrid stats={draft.stats} onChange={(stats) => patch({ stats })} />
-        <button
-          type="button"
-          className="link-button ds-add"
-          onClick={() => patch({ stats: [...draft.stats, { label: '', value: '' }] })}
-        >
-          + Stat
-        </button>
+        {draft.statLines.map((l, i) => (
+          <div className="ds-card" key={i}>
+            <div className="ds-row">
+              <input
+                className="ds-grow"
+                value={l.name}
+                maxLength={120}
+                placeholder="Model, e.g. Aspiring Sorcerer"
+                aria-label="Stat line name"
+                onChange={(ev) => patch({ statLines: setAt(draft.statLines, i, { ...l, name: ev.target.value }) })}
+              />
+              <RemoveButton label="Remove stat line" onClick={() => patch({ statLines: dropAt(draft.statLines, i) })} />
+            </div>
+            <StatGrid stats={l.stats} onChange={(stats) => patch({ statLines: setAt(draft.statLines, i, { ...l, stats }) })} />
+            <button
+              type="button"
+              className="link-button ds-add"
+              onClick={() => patch({ statLines: setAt(draft.statLines, i, { ...l, stats: [...l.stats, { label: '', value: '' }] }) })}
+            >
+              + Stat
+            </button>
+          </div>
+        ))}
+        <div className="ds-add-row">
+          <button
+            type="button"
+            className="link-button ds-add"
+            onClick={() => patch({ stats: [...draft.stats, { label: '', value: '' }] })}
+          >
+            + Stat
+          </button>
+          <button
+            type="button"
+            className="link-button ds-add"
+            // A new line takes the unit's own columns, custom ones included.
+            onClick={() => patch({ statLines: [...draft.statLines, { name: '', stats: blankStats(draft.stats.map((s) => s.label)) }] })}
+          >
+            + Named stat line
+          </button>
+        </div>
       </Section>
 
       <Section title="Weapons" count={draft.weapons.length}>

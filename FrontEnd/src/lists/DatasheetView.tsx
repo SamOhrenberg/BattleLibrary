@@ -8,6 +8,12 @@ export function DatasheetView({ sheet, systemKey }: { sheet: Datasheet; systemKe
   return (
     <div className="ds-view">
       {sheet.stats.length > 0 && <StatRow stats={sheet.stats} />}
+      {(sheet.statLines ?? []).map((l, i) => (
+        <div className="dsv-line" key={i}>
+          {l.name && <span className="dsv-line-name">{l.name}</span>}
+          <StatRow stats={l.stats} />
+        </div>
+      ))}
       {weaponGroups(sheet.weapons, system).map((g) => (
         <WeaponGroup key={g.title} title={g.title} weapons={g.weapons} />
       ))}

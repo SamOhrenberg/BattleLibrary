@@ -1,5 +1,5 @@
 import { ApiError, authFetch } from './api'
-import type { Datasheet } from './datasheet'
+import type { Datasheet, Enhancement } from './datasheet'
 
 // Live multiplayer game sessions. Every mutating call returns the caller's view
 // of the full session; real-time pushes (see gameHub) tell clients to refetch.
@@ -20,6 +20,7 @@ export interface SessionUnit {
   points: number
   wargear: string[]
   datasheet: Datasheet | null
+  enhancements: Enhancement[]
 }
 
 export interface SessionSecondary {

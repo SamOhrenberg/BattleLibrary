@@ -17,6 +17,9 @@ public sealed record SetWarlordRequest(bool IsWarlord);
 // Attach this entry to another entry; null detaches.
 public sealed record AttachEntryRequest(Guid? AttachToEntryId);
 
+// Embark this entry (with any units attached to it) in a transport; null disembarks.
+public sealed record EmbarkEntryRequest(Guid? TransportEntryId);
+
 // The fields of one unit. ForceId picks the section; null keeps the current one
 // (or the primary section for a new entry).
 public sealed record EntryFieldsRequest(
@@ -29,9 +32,12 @@ public sealed record EntryFieldsRequest(
     Guid? ForceId = null,
     DatasheetDto? Datasheet = null);
 
-public sealed record EnhancementDto(string Name, int? Points = null);
+public sealed record EnhancementDto(string Name, int? Points = null, string? Text = null);
 
 public sealed record StatDto(string Label, string Value);
+
+// A named stat line beside the unit's own, e.g. a sergeant's profile.
+public sealed record StatLineDto(string Name, IReadOnlyList<StatDto>? Stats = null);
 
 public sealed record WeaponDto(
     string Name, string? Type = null, IReadOnlyList<StatDto>? Stats = null, IReadOnlyList<string>? Keywords = null);
@@ -44,7 +50,8 @@ public sealed record DatasheetDto(
     IReadOnlyList<WeaponDto>? Weapons = null,
     IReadOnlyList<AbilityDto>? Abilities = null,
     IReadOnlyList<string>? Keywords = null,
-    IReadOnlyList<string>? FactionKeywords = null);
+    IReadOnlyList<string>? FactionKeywords = null,
+    IReadOnlyList<StatLineDto>? StatLines = null);
 
 public sealed record ForceFieldsRequest(string? Name);
 
@@ -91,7 +98,9 @@ public sealed record ListEntryDto(
     int Cost,
     int SortOrder,
     bool IsWarlord,
-    Guid? AttachedToEntryId);
+    Guid? AttachedToEntryId,
+    // The transport this entry rides in; attached units ride with theirs.
+    Guid? EmbarkedInEntryId);
 
 public sealed record ArmyListSummaryDto(
     Guid Id,
@@ -103,6 +112,7 @@ public sealed record ArmyListSummaryDto(
     int EntryCount,
     bool Featured,
     bool AiEdited,
+    bool AiRead,
     DateTimeOffset UpdatedAt);
 
 public sealed record ArmyListDto(
@@ -117,6 +127,8 @@ public sealed record ArmyListDto(
     bool Featured,
     // Changed at some point by an AI assistant through MCP.
     bool AiEdited,
+    // Shown at some point to an AI assistant through MCP.
+    bool AiRead,
     IReadOnlyList<ListForceDto> Forces,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<ListEntryDto> Entries);

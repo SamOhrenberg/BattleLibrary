@@ -58,7 +58,8 @@ public sealed record UnitDto(
     string? EnhancementName,
     int Points,
     IReadOnlyList<string> Wargear,
-    DatasheetDto? Datasheet);
+    DatasheetDto? Datasheet,
+    IReadOnlyList<EnhancementDto> Enhancements);
 
 public sealed record SecondaryDto(string Name, int Score);
 

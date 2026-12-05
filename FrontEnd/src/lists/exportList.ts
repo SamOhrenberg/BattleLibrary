@@ -10,6 +10,7 @@ export function listToText(list: ArmyList): string {
   lines.push(`${list.name}${pts ? ` - ${list.total}${list.pointsLimit != null ? `/${list.pointsLimit}` : ''} pts` : ''}`)
   lines.push([systemName(list.gameSystemKey), list.factionName].filter(Boolean).join(' · '))
   if (list.detachment) lines.push(`Detachment: ${list.detachment}`)
+  if (list.aiRead && mcpOn()) lines.push('AI read: an AI assistant has been shown this list')
   if (list.aiEdited && mcpOn()) lines.push('AI edited: an AI assistant has changed this list')
   if (list.notes) lines.push('', list.notes)
   lines.push('')
@@ -24,6 +25,7 @@ export function listToText(list: ArmyList): string {
     if (e.isWarlord) lines.push(`${sub}Warlord`)
     for (const x of e.enhancements) {
       lines.push(`${sub}Enhancement: ${x.name}${x.points != null ? ` (${x.points} pts)` : ''}`)
+      if (x.text) lines.push(`${sub}  ${x.text.replace(/\s+/g, ' ')}`)
     }
     for (const w of (e.wargear ?? '').split('\n').map((x) => x.trim()).filter(Boolean)) {
       lines.push(`${sub}- ${w}`)
@@ -38,6 +40,11 @@ export function listToText(list: ArmyList): string {
     for (const item of section.items) {
       printEntry(item.entry, '')
       for (const a of item.attached) printEntry(a, '  + ')
+      if (item.passengers.length > 0) lines.push('  Embarked:')
+      for (const p of item.passengers) {
+        printEntry(p.entry, '    ')
+        for (const a of p.attached) printEntry(a, '    + ')
+      }
     }
     if (multi) lines.push('')
   }

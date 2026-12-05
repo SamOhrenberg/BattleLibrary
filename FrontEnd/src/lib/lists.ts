@@ -26,6 +26,9 @@ export interface ListEntry {
   isWarlord: boolean
   // The entry this one is attached to (e.g. a leader joining a unit), or null.
   attachedToEntryId: string | null
+  // The transport this entry rides in, or null. Units attached to another ride
+  // with it and keep null here.
+  embarkedInEntryId: string | null
 }
 
 export interface ArmyListSummary {
@@ -39,6 +42,8 @@ export interface ArmyListSummary {
   featured: boolean
   // Changed at some point by an AI assistant; never cleared.
   aiEdited: boolean
+  // Shown at some point to an AI assistant; never cleared.
+  aiRead: boolean
   updatedAt: string
 }
 
@@ -53,6 +58,7 @@ export interface ArmyList {
   total: number
   featured: boolean
   aiEdited: boolean
+  aiRead: boolean
   forces: ListForce[]
   updatedAt: string
   entries: ListEntry[]
@@ -158,6 +164,11 @@ export function setWarlord(listId: string, entryId: string, isWarlord: boolean):
 // Attach an entry to another, or null to detach.
 export function attachEntry(listId: string, entryId: string, attachToEntryId: string | null): Promise<ArmyList> {
   return send<ArmyList>(`/api/lists/${listId}/entries/${entryId}/attach`, 'POST', { attachToEntryId })
+}
+
+// Embark an entry (with any units attached to it) in a transport, or null to disembark.
+export function embarkEntry(listId: string, entryId: string, transportEntryId: string | null): Promise<ArmyList> {
+  return send<ArmyList>(`/api/lists/${listId}/entries/${entryId}/embark`, 'POST', { transportEntryId })
 }
 
 // The fields of an existing entry, ready to resend (e.g. to duplicate it).

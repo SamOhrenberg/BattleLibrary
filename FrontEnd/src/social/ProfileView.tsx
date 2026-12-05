@@ -21,7 +21,7 @@ import {
 } from '../lib/social'
 import { PublicProfile } from './PublicProfile'
 import { THEMES, applyTheme, getTheme } from '../styles/theme'
-import { AiEditedTag } from '../ui/AiEditedTag'
+import { AiTags } from '../ui/AiTags'
 import './social.css'
 
 type Tab = 'profile' | 'friends' | 'find'
@@ -290,7 +290,7 @@ function HighlightLists({ isPublic }: { isPublic: boolean }) {
                 <div className="li-name">{l.name}</div>
                 <div className="li-meta">
                   {l.factionName} · {l.entryCount} {l.entryCount === 1 ? 'entry' : 'entries'}
-                  {l.aiEdited && <AiEditedTag />}
+                  <AiTags read={l.aiRead} edited={l.aiEdited} />
                 </div>
               </div>
               <button

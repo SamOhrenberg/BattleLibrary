@@ -3780,6 +3780,10 @@
   grid-column: 1 / -1;
 }
 
+.unit-form .uf-note {
+  font-size: 0.76rem;
+}
+
 .unit-form input:not([type='checkbox']),
 .unit-form select,
 .unit-form textarea {
@@ -3875,4 +3879,49 @@
   margin: 6px 0 0;
   padding-left: 18px;
   font-size: 0.85rem;
+}
+
+/* Units riding in a transport, boxed beneath it. */
+.embarked-units {
+  margin: 0 0 8px 8px;
+  border: 1px dashed var(--accent);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.embarked-unit {
+  padding: 0 4px;
+}
+
+.embarked-unit + .embarked-unit {
+  border-top: 1px dashed var(--border);
+}
+
+/* Enhancement text, for reference. Clipped in the builder; the play view shows it all. */
+.entry-enh-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.pc-enh-text {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.play-transport {
+  display: grid;
+  gap: 10px;
+}
+
+.play-embarked {
+  margin-left: 14px;
+  border-style: dashed;
 }

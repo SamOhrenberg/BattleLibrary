@@ -4,11 +4,12 @@ import { weaponColumns, type GameSystem } from '../lib/gameSystems'
 // Editable copy of a datasheet. Keyword lists stay as typed text until saved.
 export interface SheetDraft {
   stats: DatasheetStat[]
+  statLines: { name: string; stats: DatasheetStat[] }[]
   weapons: WeaponDraft[]
   abilities: { name: string; text: string }[]
   keywords: string
   factionKeywords: string
-  enhancements: { name: string; points: string }[]
+  enhancements: { name: string; points: string; text: string }[]
 }
 
 export interface WeaponDraft {
@@ -36,6 +37,7 @@ function withDefaults(saved: DatasheetStat[], labels: string[]): DatasheetStat[]
 export function sheetDraftFrom(sheet: Datasheet | null | undefined, enhancements: Enhancement[], system: GameSystem): SheetDraft {
   return {
     stats: withDefaults(sheet?.stats ?? [], system.unitStats),
+    statLines: (sheet?.statLines ?? []).map((l) => ({ name: l.name, stats: withDefaults(l.stats, system.unitStats) })),
     weapons: (sheet?.weapons ?? []).map((w) => ({
       name: w.name,
       type: w.type,
@@ -45,7 +47,7 @@ export function sheetDraftFrom(sheet: Datasheet | null | undefined, enhancements
     abilities: (sheet?.abilities ?? []).map((a) => ({ name: a.name, text: a.text ?? '' })),
     keywords: (sheet?.keywords ?? []).join(', '),
     factionKeywords: (sheet?.factionKeywords ?? []).join(', '),
-    enhancements: enhancements.map((e) => ({ name: e.name, points: e.points == null ? '' : String(e.points) })),
+    enhancements: enhancements.map((e) => ({ name: e.name, points: e.points == null ? '' : String(e.points), text: e.text ?? '' })),
   }
 }
 
@@ -56,6 +58,9 @@ const filledStats = (stats: DatasheetStat[]) =>
 export function sheetFromDraft(d: SheetDraft): Datasheet | null {
   const sheet: Datasheet = {
     stats: filledStats(d.stats),
+    statLines: d.statLines
+      .map((l) => ({ name: l.name.trim(), stats: filledStats(l.stats) }))
+      .filter((l) => l.stats.length > 0),
     weapons: d.weapons
       .filter((w) => w.name.trim())
       .map((w) => ({ name: w.name.trim(), type: w.type, stats: filledStats(w.stats), keywords: splitKeywords(w.keywords) })),
@@ -66,7 +71,7 @@ export function sheetFromDraft(d: SheetDraft): Datasheet | null {
     factionKeywords: splitKeywords(d.factionKeywords),
   }
   const empty =
-    sheet.stats.length + sheet.weapons.length + sheet.abilities.length + sheet.keywords.length + sheet.factionKeywords.length === 0
+    sheet.stats.length + sheet.statLines!.length + sheet.weapons.length + sheet.abilities.length + sheet.keywords.length + sheet.factionKeywords.length === 0
   return empty ? null : sheet
 }
 
@@ -75,6 +80,6 @@ export function enhancementsFromDraft(d: SheetDraft): Enhancement[] {
     .filter((e) => e.name.trim())
     .map((e) => {
       const n = parseInt(e.points, 10)
-      return { name: e.name.trim(), points: Number.isNaN(n) ? null : n }
+      return { name: e.name.trim(), points: Number.isNaN(n) ? null : n, text: e.text.trim() || null }
     })
 }

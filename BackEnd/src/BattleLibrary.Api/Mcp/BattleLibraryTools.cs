@@ -17,7 +17,8 @@ using ModelContextProtocol.Server;
 namespace BattleLibrary.Api.Mcp;
 
 // Read-only MCP tools. Each wraps an existing endpoint handler, so ownership and
-// profile-visibility rules match the app exactly.
+// profile-visibility rules match the app exactly. Every list a tool shows is
+// marked AI read.
 [McpServerToolType]
 public sealed class BattleLibraryTools
 {
@@ -53,16 +54,24 @@ public sealed class BattleLibraryTools
     [McpServerTool(Name = "list_army_lists", Title = "List my army lists", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Summaries of the player's army lists, most recently edited first: id, name, game system, faction, points total vs limit, unit count. Use get_army_list for the full contents.")]
     public static async Task<string> ListArmyLists(
-        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db, CancellationToken ct) =>
-        Unwrap(await ListEndpoints.GetLists(Principal(context), db, ct));
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db, CancellationToken ct)
+    {
+        var lists = ((IEnumerable<ArmyListSummaryDto>)Value(await ListEndpoints.GetLists(Principal(context), db, ct))!).ToList();
+        await MarkReadAsync(db, lists.Select(l => l.Id), ct);
+        return Serialize(lists.Select(l => l with { AiRead = true }));
+    }
 
     [McpServerTool(Name = "get_army_list", Title = "Get an army list", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Full contents of one of the player's army lists: faction, detachment, notes, sections, and every unit as the player wrote it (points, model count, wargear, enhancements, notes, warlord flag, attachment, cost, and an optional datasheet with stats, weapons, abilities and keywords). All fields are free text typed by the player; list_game_systems explains the game system key.")]
     public static async Task<string> GetArmyList(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The list id, from list_army_lists.")] Guid listId,
-        CancellationToken ct) =>
-        Unwrap(await ListEndpoints.GetList(listId, Principal(context), db, ct));
+        CancellationToken ct)
+    {
+        var list = (ArmyListDto)Value(await ListEndpoints.GetList(listId, Principal(context), db, ct))!;
+        await MarkReadAsync(db, [list.Id], ct);
+        return Serialize(list with { AiRead = true });
+    }
 
     [McpServerTool(Name = "list_game_systems", Title = "List game systems", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The game systems defined on this instance, which every list and game names by key: display name, unit stat columns, weapon types and their columns, battle sizes and their points caps, whether games use points, round phases and count, and the labels the system uses (e.g. Operative for Unit).")]
@@ -121,8 +130,13 @@ public sealed class BattleLibraryTools
     public static async Task<string> GetLiveGame(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The session id, from list_live_games or a logged game's gameSessionId.")] Guid sessionId,
-        CancellationToken ct) =>
-        Unwrap(await GameSessionEndpoints.Get(sessionId, Principal(context), db, ct));
+        CancellationToken ct)
+    {
+        // Units in a live game are copied from each player's list.
+        var session = (SessionDto)Value(await GameSessionEndpoints.Get(sessionId, Principal(context), db, ct))!;
+        await MarkReadAsync(db, session.Participants.Select(p => p.ArmyListId).OfType<Guid>(), ct);
+        return Serialize(session);
+    }
 
     [McpServerTool(Name = "list_friends", Title = "List my friends", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The player's friends, plus pending incoming and outgoing friend requests.")]
@@ -140,8 +154,12 @@ public sealed class BattleLibraryTools
     public static async Task<string> GetPlayerProfile(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("Exact username (case-insensitive).")] string username,
-        CancellationToken ct) =>
-        Unwrap(await SocialEndpoints.GetPublicProfile(username, Principal(context), db, ct));
+        CancellationToken ct)
+    {
+        var profile = (PublicProfileDto)Value(await SocialEndpoints.GetPublicProfile(username, Principal(context), db, ct))!;
+        await MarkReadAsync(db, profile.Lists.Select(l => l.Id), ct);
+        return Serialize(profile with { Lists = [.. profile.Lists.Select(l => l with { AiRead = true })] });
+    }
 
     [McpServerTool(Name = "search_players", Title = "Search players", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("Find other players whose username contains the text (up to 20), with the friendship status for each.")]
@@ -150,6 +168,18 @@ public sealed class BattleLibraryTools
         [Description("Part of a username.")] string query,
         CancellationToken ct) =>
         Unwrap(await SocialEndpoints.SearchUsers(query, Principal(context), db, ct));
+
+    // Marks lists as AI read for good, without touching UpdatedAt.
+    private static async Task MarkReadAsync(BattleLibraryDbContext db, IEnumerable<Guid> listIds, CancellationToken ct)
+    {
+        var ids = listIds.Distinct().ToList();
+        if (ids.Count > 0)
+        {
+            await db.ArmyLists
+                .Where(l => ids.Contains(l.Id) && !l.AiRead)
+                .ExecuteUpdateAsync(s => s.SetProperty(l => l.AiRead, true), ct);
+        }
+    }
 
     private sealed record ResultRecord(string Key, int Games, int Wins, int Losses, int Draws, double WinRate);
 

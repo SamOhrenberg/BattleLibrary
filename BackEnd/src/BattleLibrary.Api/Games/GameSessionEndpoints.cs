@@ -332,6 +332,7 @@ public static class GameSessionEndpoints
                     CurrentModels = models,
                     IsWarlord = e.IsWarlord,
                     EnhancementName = e.Enhancements.Count == 0 ? null : string.Join(", ", e.Enhancements.Select(x => x.Name)),
+                    Enhancements = [.. e.Enhancements.Select(x => x.Copy())],
                     Points = e.Cost,
                     Wargear = [.. (e.Wargear ?? string.Empty)
                         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
@@ -965,7 +966,8 @@ public static class GameSessionEndpoints
         var units = p.Units
             .Select(u => new UnitDto(
                 u.Id, u.Name, u.MaxModels, u.StartingModels, u.CurrentModels, u.Destroyed,
-                u.IsWarlord, u.EnhancementName, u.Points, u.Wargear, DatasheetMapper.ToDto(u.Datasheet)))
+                u.IsWarlord, u.EnhancementName, u.Points, u.Wargear, DatasheetMapper.ToDto(u.Datasheet),
+                DatasheetMapper.ToDto(u.Enhancements ?? [])))
             .ToList();
         // CP spent is the sum of each round's logged stratagem/ability costs, so
         // logging a stratagem's cost is the only place spend is entered.

@@ -204,7 +204,8 @@ games, and stats, and optionally to add and edit units in their lists:
   approve access. Reading is always included; editing lists is a separate
   checkbox, off by default. No tool can delete anything.
 - **Disconnecting:** Profile > Connected apps cuts a client off immediately.
-- **AI edited:** a list changed through MCP is marked "AI edited" for good.
+- **AI read and AI edited:** a list shown to an assistant through MCP is marked
+  "AI read" for good, and a list changed through MCP "AI edited".
 - **Turning it off:** the admin switch under Profile > Admin, or
   `MCP_ENABLED=false` in `.env` to force it off. While it is off, the MCP and
   OAuth endpoints return 404 and the app shows no trace of AI assistants.

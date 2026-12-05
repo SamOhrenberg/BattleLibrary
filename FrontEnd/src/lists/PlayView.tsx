@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom'
 import { systemName, useGameSystems } from '../lib/gameSystems'
 import type { ArmyList, ListEntry } from '../lib/lists'
 import { OverflowMenu } from '../ui/OverflowMenu'
-import { entryTree } from './entryTree'
+import { entryTree, type EntryItem } from './entryTree'
 
 // A read-optimized, printable view of the list: one card per unit, grouped by
-// section, with attached units kept together.
+// section, with attached units kept together and passengers inside their transport.
 // `context` adds a lead-in to the subtitle, e.g. the live game's name and round.
 export function PlayView({ list, context, onClose }: { list: ArmyList; context?: string; onClose: () => void }) {
   useEffect(() => {
@@ -49,16 +49,18 @@ export function PlayView({ list, context, onClose }: { list: ArmyList; context?:
             {multi && <h3 className="play-force">{section.force.name}</h3>}
             <div className="play-group-cards">
               {section.items.map((item) =>
-                item.attached.length > 0 ? (
-                  <div className="play-attached" key={item.entry.id}>
-                    <span className="play-attached-label">Attached unit</span>
-                    {item.attached.map((a) => (
-                      <PlayCard key={a.id} entry={a} />
-                    ))}
-                    <PlayCard entry={item.entry} />
+                item.passengers.length > 0 ? (
+                  <div className="play-transport" key={item.entry.id}>
+                    <PlayGroup item={item} />
+                    <div className="play-attached play-embarked">
+                      <span className="play-attached-label">Embarked</span>
+                      {item.passengers.map((p) => (
+                        <PlayGroup key={p.entry.id} item={p} />
+                      ))}
+                    </div>
                   </div>
                 ) : (
-                  <PlayCard key={item.entry.id} entry={item.entry} />
+                  <PlayGroup key={item.entry.id} item={item} />
                 ),
               )}
             </div>
@@ -68,6 +70,19 @@ export function PlayView({ list, context, onClose }: { list: ArmyList; context?:
       </div>
     </div>,
     document.body,
+  )
+}
+
+function PlayGroup({ item }: { item: EntryItem }) {
+  if (item.attached.length === 0) return <PlayCard entry={item.entry} />
+  return (
+    <div className="play-attached">
+      <span className="play-attached-label">Attached unit</span>
+      {item.attached.map((a) => (
+        <PlayCard key={a.id} entry={a} />
+      ))}
+      <PlayCard entry={item.entry} />
+    </div>
   )
 }
 
@@ -93,6 +108,14 @@ function PlayCard({ entry }: { entry: ListEntry }) {
           ))}
         </div>
       )}
+
+      {entry.enhancements
+        .filter((x) => x.text)
+        .map((x, i) => (
+          <p className="pc-enh-text" key={i}>
+            <b>{x.name}:</b> {x.text}
+          </p>
+        ))}
 
       {wargear.length > 0 && (
         <ul className="pc-wargear-list">

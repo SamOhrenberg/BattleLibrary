@@ -23,6 +23,9 @@ public class ArmyList : Entity
     // Set once a connected AI assistant changes the list; never cleared.
     public bool AiEdited { get; set; }
 
+    // Set once a connected AI assistant is shown the list; never cleared.
+    public bool AiRead { get; set; }
+
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     // Named sections of the list (e.g. main force, allies); the first is primary.

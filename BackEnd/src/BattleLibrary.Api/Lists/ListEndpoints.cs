@@ -35,6 +35,7 @@ public static partial class ListEndpoints
         group.MapPut("/{id:guid}/entries/{entryId:guid}", UpdateEntry);
         group.MapPost("/{id:guid}/entries/{entryId:guid}/warlord", SetWarlord);
         group.MapPost("/{id:guid}/entries/{entryId:guid}/attach", AttachEntry);
+        group.MapPost("/{id:guid}/entries/{entryId:guid}/embark", EmbarkEntry);
         group.MapDelete("/{id:guid}/entries/{entryId:guid}", DeleteEntry);
 
         return group;
@@ -55,7 +56,7 @@ public static partial class ListEndpoints
 
         return Results.Ok(lists.Select(l => new ArmyListSummaryDto(
             l.Id, l.Name, l.GameSystemKey, l.FactionName, l.PointsLimit,
-            Total(l), l.Entries.Count, l.Featured, l.AiEdited, l.UpdatedAt)));
+            Total(l), l.Entries.Count, l.Featured, l.AiEdited, l.AiRead, l.UpdatedAt)));
     }
 
     internal static async Task<IResult> CreateList(
@@ -69,7 +70,7 @@ public static partial class ListEndpoints
         var list = new ArmyList { UserId = userId };
         ApplyListFields(list, request, await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct));
         list.Forces.Add(new ListForce { Name = DefaultForceName, SortOrder = 0 });
-        list.AiEdited = McpSetup.IsAssistant(principal);
+        list.AiEdited = list.AiRead = McpSetup.IsAssistant(principal);
         db.ArmyLists.Add(list);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/lists/{list.Id}", ToDto(list));
@@ -138,6 +139,10 @@ public static partial class ListEndpoints
             {
                 entryBySource[e.Id].AttachedToEntryId = copyTarget.Id;
             }
+            if (e.EmbarkedInEntryId is { } transport && entryBySource.TryGetValue(transport, out var copyTransport))
+            {
+                entryBySource[e.Id].EmbarkedInEntryId = copyTransport.Id;
+            }
         }
 
         var copy = new ArmyList
@@ -150,6 +155,7 @@ public static partial class ListEndpoints
             PointsLimit = source.PointsLimit,
             Notes = source.Notes,
             AiEdited = source.AiEdited || McpSetup.IsAssistant(principal),
+            AiRead = source.AiRead || McpSetup.IsAssistant(principal),
             Forces = [.. forceBySource.Values],
             Entries = [.. entryBySource.Values],
         };
@@ -338,7 +344,7 @@ public static partial class ListEndpoints
     }
 
     // One warlord per list: marking an entry clears the others.
-    private static async Task<IResult> SetWarlord(
+    internal static async Task<IResult> SetWarlord(
         Guid id, Guid entryId, SetWarlordRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)
@@ -360,7 +366,7 @@ public static partial class ListEndpoints
 
     // Attaches one entry to another (one level deep, so groups stay simple). A
     // null target detaches.
-    private static async Task<IResult> AttachEntry(
+    internal static async Task<IResult> AttachEntry(
         Guid id, Guid entryId, AttachEntryRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)
@@ -385,12 +391,68 @@ public static partial class ListEndpoints
             {
                 return Problem("attach", "Attached units can't be nested.");
             }
+            if (list.Entries.Any(e => e.EmbarkedInEntryId == entry.Id))
+            {
+                return Problem("attach", "A unit carrying others can't be attached.");
+            }
+            // It rides wherever the unit it joins rides.
             entry.AttachedToEntryId = target.Id;
+            entry.EmbarkedInEntryId = null;
             entry.ListForceId = target.ListForceId;
         }
         else
         {
+            // A detached unit stays in the transport its group was in.
+            entry.EmbarkedInEntryId = list.Entries.FirstOrDefault(e => e.Id == entry.AttachedToEntryId)?.EmbarkedInEntryId
+                ?? entry.EmbarkedInEntryId;
             entry.AttachedToEntryId = null;
+        }
+        return await Save(db, list, principal, ct);
+    }
+
+    // Embarks an entry in a transport. A unit attached to another embarks the
+    // whole group, so leaders and their unit always ride together. One level
+    // deep: transports don't embark, and passengers don't carry. A null
+    // transport disembarks.
+    internal static async Task<IResult> EmbarkEntry(
+        Guid id, Guid entryId, EmbarkEntryRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
+    {
+        if (CurrentUserId(principal) is not { } userId)
+        {
+            return Results.Unauthorized();
+        }
+        var list = await LoadOwned(db, id, userId, ct);
+        var entry = list?.Entries.FirstOrDefault(e => e.Id == entryId);
+        if (list is null || entry is null)
+        {
+            return Results.NotFound();
+        }
+
+        var head = list.Entries.FirstOrDefault(e => e.Id == entry.AttachedToEntryId) ?? entry;
+        if (request.TransportEntryId is { } transportId)
+        {
+            var transport = list.Entries.FirstOrDefault(e => e.Id == transportId);
+            if (transport is null || transport.Id == head.Id || transport.AttachedToEntryId == head.Id)
+            {
+                return Problem("embark", "Choose another unit in this list.");
+            }
+            if (transport.AttachedToEntryId is not null)
+            {
+                return Problem("embark", "A unit attached to another can't carry units.");
+            }
+            if (transport.EmbarkedInEntryId is not null || list.Entries.Any(e => e.EmbarkedInEntryId == head.Id))
+            {
+                return Problem("embark", "Transports can't be nested.");
+            }
+            head.EmbarkedInEntryId = transport.Id;
+            foreach (var e in Group(list, head))
+            {
+                e.ListForceId = transport.ListForceId;
+            }
+        }
+        else
+        {
+            head.EmbarkedInEntryId = null;
         }
         return await Save(db, list, principal, ct);
     }
@@ -433,10 +495,22 @@ public static partial class ListEndpoints
                 return Problem("force", "That section isn't part of this list.");
             }
             entry.ListForceId = forceId;
-            // Units attached to this one follow it to the new section.
+            // Units attached to it, and units it carries, follow it to the new
+            // section; leaving its transport's section disembarks it.
+            foreach (var passenger in list.Entries.Where(e => e.EmbarkedInEntryId == entry.Id).ToList())
+            {
+                foreach (var e in Group(list, passenger))
+                {
+                    e.ListForceId = forceId;
+                }
+            }
             foreach (var child in list.Entries.Where(e => e.AttachedToEntryId == entry.Id))
             {
                 child.ListForceId = forceId;
+            }
+            if (list.Entries.FirstOrDefault(e => e.Id == entry.EmbarkedInEntryId) is { } transport && transport.ListForceId != forceId)
+            {
+                entry.EmbarkedInEntryId = null;
             }
         }
         entry.Name = Clip(request.Name, 200) ?? DefaultEntryName;
@@ -449,14 +523,25 @@ public static partial class ListEndpoints
         return null;
     }
 
+    // Units attached to the removed entry stay in its transport; units it
+    // carried disembark.
     private static void RemoveEntry(ArmyList list, ListEntry entry)
     {
         foreach (var child in list.Entries.Where(e => e.AttachedToEntryId == entry.Id))
         {
             child.AttachedToEntryId = null;
+            child.EmbarkedInEntryId = entry.EmbarkedInEntryId;
+        }
+        foreach (var passenger in list.Entries.Where(e => e.EmbarkedInEntryId == entry.Id))
+        {
+            passenger.EmbarkedInEntryId = null;
         }
         list.Entries.Remove(entry);
     }
+
+    // A standalone entry and the units attached to it.
+    private static IEnumerable<ListEntry> Group(ArmyList list, ListEntry head) =>
+        list.Entries.Where(e => e.Id == head.Id || e.AttachedToEntryId == head.Id).ToList();
 
     // The primary section, created if (defensively) none exists.
     private static ListForce PrimaryForce(ArmyList list)
@@ -471,11 +556,14 @@ public static partial class ListEndpoints
         return force;
     }
 
-    // A change made through an MCP token marks the list as AI edited for good.
+    // A change made through an MCP token marks the list as AI edited (and read,
+    // since the result shows it) for good.
     private static async Task<IResult> Save(BattleLibraryDbContext db, ArmyList list, ClaimsPrincipal principal, CancellationToken ct)
     {
         list.UpdatedAt = DateTimeOffset.UtcNow;
-        list.AiEdited |= McpSetup.IsAssistant(principal);
+        var assistant = McpSetup.IsAssistant(principal);
+        list.AiEdited |= assistant;
+        list.AiRead |= assistant;
         await db.SaveChangesAsync(ct);
         return Results.Ok(ToDto(list));
     }
@@ -509,7 +597,7 @@ public static partial class ListEndpoints
             .Select(e => new ListEntryDto(
                 e.Id, e.ListForceId, e.Name, e.Points, e.ModelCount, e.Wargear,
                 DatasheetMapper.ToDto(e.Enhancements), e.Notes, DatasheetMapper.ToDto(e.Datasheet), e.Cost,
-                e.SortOrder, e.IsWarlord, e.AttachedToEntryId))
+                e.SortOrder, e.IsWarlord, e.AttachedToEntryId, e.EmbarkedInEntryId))
             .ToList();
         var forces = list.Forces
             .OrderBy(f => f.SortOrder)
@@ -517,7 +605,7 @@ public static partial class ListEndpoints
             .ToList();
         return new ArmyListDto(
             list.Id, list.Name, list.GameSystemKey, list.FactionName, list.Detachment, list.PointsLimit, list.Notes,
-            Total(list), list.Featured, list.AiEdited, forces, list.UpdatedAt, entries);
+            Total(list), list.Featured, list.AiEdited, list.AiRead, forces, list.UpdatedAt, entries);
     }
 
     private static IResult Problem(string field, string message) =>

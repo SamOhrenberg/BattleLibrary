@@ -15,6 +15,7 @@ interface Draft {
   notes: string
   forceId: string
   attachTo: string
+  embarkIn: string
   warlord: boolean
 }
 
@@ -22,6 +23,8 @@ export interface UnitFormResult {
   fields: EntryFields
   warlord: boolean
   attachTo: string | null
+  // The transport picked, or null to disembark; undefined when unchanged.
+  embarkIn?: string | null
 }
 
 interface Props {
@@ -46,7 +49,12 @@ function toNumber(s: string): number | null {
   return Number.isNaN(n) ? null : n
 }
 
-function draftFrom(entry: ListEntry | undefined, forceId: string): Draft {
+// The unit an entry rides with: the one it's attached to, else itself.
+function groupHead(list: ArmyList, entry: ListEntry | undefined): ListEntry | undefined {
+  return (entry?.attachedToEntryId && list.entries.find((e) => e.id === entry.attachedToEntryId)) || entry
+}
+
+function draftFrom(entry: ListEntry | undefined, forceId: string, list: ArmyList): Draft {
   return {
     name: entry?.name ?? '',
     models: toText(entry?.modelCount),
@@ -55,6 +63,7 @@ function draftFrom(entry: ListEntry | undefined, forceId: string): Draft {
     notes: entry?.notes ?? '',
     forceId: entry?.forceId ?? forceId,
     attachTo: entry?.attachedToEntryId ?? '',
+    embarkIn: groupHead(list, entry)?.embarkedInEntryId ?? '',
     warlord: entry?.isWarlord ?? false,
   }
 }
@@ -73,7 +82,7 @@ export function UnitForm({
   onClose,
 }: Props) {
   const system = useGameSystem(list.gameSystemKey)
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(entry, defaultForceId))
+  const [draft, setDraft] = useState<Draft>(() => draftFrom(entry, defaultForceId, list))
   const [sheet, setSheet] = useState<SheetDraft>(() => sheetDraftFrom(entry?.datasheet, entry?.enhancements ?? [], system))
   // Bumped when the sheet is replaced wholesale, so its sections reopen to match.
   const [sheetKey, setSheetKey] = useState(0)
@@ -116,9 +125,10 @@ export function UnitForm({
   }
 
   async function submit(addAnother: boolean) {
-    const ok = await onSubmit({ fields: fields(), warlord: draft.warlord, attachTo: draft.attachTo || null }, addAnother)
+    const embarkIn = draft.embarkIn !== (head?.embarkedInEntryId ?? '') ? draft.embarkIn || null : undefined
+    const ok = await onSubmit({ fields: fields(), warlord: draft.warlord, attachTo: draft.attachTo || null, embarkIn }, addAnother)
     if (ok && addAnother) {
-      setDraft(draftFrom(undefined, draft.forceId))
+      setDraft(draftFrom(undefined, draft.forceId, list))
       setSheet(sheetDraftFrom(null, [], system))
       setSheetKey((k) => k + 1)
       nameRef.current?.focus()
@@ -136,6 +146,16 @@ export function UnitForm({
   const attachable = hasAttached
     ? []
     : list.entries.filter((e) => e.id !== entry?.id && e.attachedToEntryId === null)
+
+  // Transports: other standalone units that aren't riding in anything. A unit
+  // rides with the unit it's attached to, and one carrying others can't embark.
+  const head = groupHead(list, entry)
+  const carries = head !== undefined && list.entries.some((x) => x.embarkedInEntryId === head.id)
+  const transports = carries
+    ? []
+    : list.entries.filter(
+        (e) => e.id !== head?.id && e.id !== entry?.id && e.attachedToEntryId === null && e.embarkedInEntryId === null,
+      )
 
   // Portaled to body: a themed .card (backdrop-filter, clip-path) would otherwise
   // anchor or clip this fixed sheet.
@@ -237,6 +257,20 @@ export function UnitForm({
                   </option>
                 ))}
               </select>
+            </label>
+          )}
+          {transports.length > 0 && (
+            <label>
+              Embarked in
+              <select value={draft.embarkIn} onChange={(e) => set('embarkIn', e.target.value)}>
+                <option value="">Nothing</option>
+                {transports.map((e) => (
+                  <option key={e.id} value={e.id}>
+                    {e.name}
+                  </option>
+                ))}
+              </select>
+              {head && head !== entry && <span className="uf-note">Rides with {head.name}</span>}
             </label>
           )}
           <label className="uf-check uf-wide">

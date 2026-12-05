@@ -5,6 +5,12 @@ export interface DatasheetStat {
   value: string
 }
 
+// A named stat line beside the unit's own, e.g. a sergeant's profile.
+export interface DatasheetStatLine {
+  name: string
+  stats: DatasheetStat[]
+}
+
 export interface DatasheetWeapon {
   name: string
   // The game system's weapon type, e.g. "Melee".
@@ -21,6 +27,7 @@ export interface DatasheetAbility {
 
 export interface Datasheet {
   stats: DatasheetStat[]
+  statLines?: DatasheetStatLine[]
   weapons: DatasheetWeapon[]
   abilities: DatasheetAbility[]
   keywords: string[]
@@ -30,14 +37,17 @@ export interface Datasheet {
 export interface Enhancement {
   name: string
   points: number | null
+  // What it does, as the player copied it for reference.
+  text?: string | null
 }
 
-export const emptyDatasheet = (): Datasheet => ({ stats: [], weapons: [], abilities: [], keywords: [], factionKeywords: [] })
+export const emptyDatasheet = (): Datasheet => ({ stats: [], statLines: [], weapons: [], abilities: [], keywords: [], factionKeywords: [] })
 
 export function isEmptyDatasheet(d: Datasheet | null | undefined): boolean {
   return (
     !d ||
     (d.stats.every((s) => !s.value.trim()) &&
+      (d.statLines ?? []).length === 0 &&
       d.weapons.length === 0 &&
       d.abilities.length === 0 &&
       d.keywords.length === 0 &&

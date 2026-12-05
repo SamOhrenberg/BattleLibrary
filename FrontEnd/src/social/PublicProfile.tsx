@@ -6,7 +6,7 @@ import {
   sendFriendRequest,
   type PublicProfile as Profile,
 } from '../lib/social'
-import { AiEditedTag } from '../ui/AiEditedTag'
+import { AiTags } from '../ui/AiTags'
 
 interface Props {
   username: string
@@ -87,7 +87,7 @@ export function PublicProfile({ username, onBack, onChanged }: Props) {
                         </div>
                         <div className="li-meta">
                           {l.factionName} · {l.entryCount} {l.entryCount === 1 ? 'entry' : 'entries'}
-                          {l.aiEdited && <AiEditedTag />}
+                          <AiTags read={l.aiRead} edited={l.aiEdited} />
                         </div>
                       </div>
                       <div className="li-points">

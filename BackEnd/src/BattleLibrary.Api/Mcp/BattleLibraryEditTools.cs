@@ -15,12 +15,14 @@ public sealed class BattleLibraryEditTools
 {
     private const string DatasheetHelp =
         "The unit's datasheet, copied as printed. stats: {label, value} pairs labelled with the game system's unit stat " +
-        "columns. weapons: each has a name, a type naming one of the system's weapon types (such as Ranged or Melee), " +
+        "columns. statLines: more stat lines for models with their own profile (such as a sergeant or a second model type), " +
+        "each a name and stats labelled the same way. weapons: each has a name, a type naming one of the system's weapon types (such as Ranged or Melee), " +
         "stats labelled with that type's columns, and keywords. abilities: a name and the full text. keywords and " +
         "factionKeywords: lists of words. Blank entries are dropped.";
 
     private const string EnhancementHelp =
-        "Enhancements (or whatever the game system calls them), each a name with optional points that add to the unit's cost.";
+        "Enhancements (or whatever the game system calls them), each a name with optional points that add to the unit's cost, " +
+        "and optional text: what the enhancement does, copied for the player's reference.";
 
     [McpServerTool(Name = "create_army_list", Title = "Create an army list", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Creates an empty army list for the player and returns it with its id. Call list_game_systems first to choose the game system key.")]
@@ -40,7 +42,7 @@ public sealed class BattleLibraryEditTools
     }
 
     [McpServerTool(Name = "add_unit", Title = "Add a unit to a list", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
-    [Description("Adds one unit to one of the player's army lists and returns it with the list's new total. Before typing a unit from a datasheet image, call get_army_list for the list's game system and list_game_systems for that system's stat columns, weapon types and labels. Call once per unit.")]
+    [Description("Adds one unit to one of the player's army lists and returns it with the list's new total. Before typing a unit from a datasheet image, call get_army_list for the list's game system and list_game_systems for that system's stat columns, weapon types and labels. Call once per unit. After adding units, use set_warlord, attach_unit and embark_unit for the warlord, characters leading units, and units starting in transports.")]
     public static async Task<string> AddUnit(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The list id, from list_army_lists or create_army_list.")] Guid listId,
@@ -89,6 +91,89 @@ public sealed class BattleLibraryEditTools
                 name ?? unit.Name, points ?? unit.Points, modelCount ?? unit.ModelCount, wargear ?? unit.Wargear,
                 enhancements ?? unit.Enhancements, notes ?? unit.Notes, sectionId, datasheet ?? unit.Datasheet),
             principal, db, ct));
+        return UnitResult(list, list.Entries.First(e => e.Id == unitId));
+    }
+
+    [McpServerTool(Name = "set_stat_line", Title = "Add or replace a named stat line", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Adds a named stat line to a unit's datasheet, for models with their own profile such as a sergeant or a second model type. A line with the same name (ignoring case) is replaced in place; the unit's own stat line, its other lines and everything else are kept. Label stats with the game system's unit stat columns from list_game_systems.")]
+    public static async Task<string> SetStatLine(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The unit id, from get_army_list.")] Guid unitId,
+        [Description("The line's name, such as the model it belongs to.")] string name,
+        [Description("{label, value} pairs, labelled with the system's unit stat columns.")] IReadOnlyList<StatDto> stats,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        if (string.IsNullOrWhiteSpace(name) || !stats.Any(s => !string.IsNullOrWhiteSpace(s.Value)))
+        {
+            throw new McpException("A stat line needs a name and at least one stat with a value.");
+        }
+        var principal = Principal(context);
+        var current = ListOf(await ListEndpoints.GetList(listId, principal, db, ct));
+        var unit = current.Entries.FirstOrDefault(e => e.Id == unitId) ?? throw new McpException("Not found, or not visible to you.");
+
+        var sheet = unit.Datasheet ?? new DatasheetDto();
+        var lines = (sheet.StatLines ?? []).ToList();
+        var line = new StatLineDto(name.Trim(), stats);
+        var at = lines.FindIndex(l => string.Equals(l.Name.Trim(), line.Name, StringComparison.OrdinalIgnoreCase));
+        if (at >= 0)
+        {
+            lines[at] = line;
+        }
+        else
+        {
+            lines.Add(line);
+        }
+
+        var list = ListOf(await ListEndpoints.UpdateEntry(
+            listId, unitId,
+            new EntryFieldsRequest(
+                unit.Name, unit.Points, unit.ModelCount, unit.Wargear, unit.Enhancements, unit.Notes, null,
+                sheet with { StatLines = lines }),
+            principal, db, ct));
+        return UnitResult(list, list.Entries.First(e => e.Id == unitId));
+    }
+
+    [McpServerTool(Name = "set_warlord", Title = "Set the warlord", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Makes a unit the list's warlord. A list has one warlord, so any other unit loses the mark. isWarlord false clears it from this unit.")]
+    public static async Task<string> SetWarlord(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The unit id, from get_army_list.")] Guid unitId,
+        [Description("False clears the warlord mark from this unit.")] bool isWarlord = true,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        var list = ListOf(await ListEndpoints.SetWarlord(listId, unitId, new SetWarlordRequest(isWarlord), Principal(context), db, ct));
+        return UnitResult(list, list.Entries.First(e => e.Id == unitId));
+    }
+
+    [McpServerTool(Name = "attach_unit", Title = "Attach a unit to another", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Attaches a unit to another unit in the same list, such as a character leading a squad; the unit moves into the other unit's section. Attachments are one level deep: a unit that has units attached can't be attached, and nothing can attach to an attached unit. Omitting attachToUnitId detaches the unit.")]
+    public static async Task<string> AttachUnit(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The unit to attach, such as the character, from get_army_list.")] Guid unitId,
+        [Description("The unit it joins, such as the squad it leads. Omitted detaches.")] Guid? attachToUnitId = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        var list = ListOf(await ListEndpoints.AttachEntry(listId, unitId, new AttachEntryRequest(attachToUnitId), Principal(context), db, ct));
+        return UnitResult(list, list.Entries.First(e => e.Id == unitId));
+    }
+
+    [McpServerTool(Name = "embark_unit", Title = "Embark a unit in a transport", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Puts a unit in a transport in the same list; the unit moves into the transport's section. A unit with leaders attached embarks with them, and embarking a leader embarks the unit it leads. One level deep: a transport can't embark, a unit carrying others can't embark, and a unit attached to another can't be a transport. Omitting transportUnitId disembarks the unit.")]
+    public static async Task<string> EmbarkUnit(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The unit to embark, from get_army_list.")] Guid unitId,
+        [Description("The transport unit. Omitted disembarks.")] Guid? transportUnitId = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        var list = ListOf(await ListEndpoints.EmbarkEntry(listId, unitId, new EmbarkEntryRequest(transportUnitId), Principal(context), db, ct));
         return UnitResult(list, list.Entries.First(e => e.Id == unitId));
     }
 

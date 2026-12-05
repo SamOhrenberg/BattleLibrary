@@ -196,3 +196,16 @@
   font-weight: 700;
   text-transform: uppercase;
 }
+
+/* A named stat line, e.g. a sergeant's profile, under the unit's own. */
+.dsv-line {
+  display: grid;
+  gap: 4px;
+}
+
+.dsv-line-name {
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}

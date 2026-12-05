@@ -134,7 +134,7 @@ public static class SocialEndpoints
 
         var listDtos = lists.Select(l => new PublicListDto(
             l.Id, l.Name, l.GameSystemKey, l.FactionName, l.PointsLimit,
-            ListEndpoints.Total(l), l.Entries.Count, l.Featured, l.AiEdited, l.UpdatedAt)).ToList();
+            ListEndpoints.Total(l), l.Entries.Count, l.Featured, l.AiEdited, l.AiRead, l.UpdatedAt)).ToList();
 
         return Results.Ok(new PublicProfileDto(
             user.Id, user.Username, user.Profile.Visibility.ToString(),

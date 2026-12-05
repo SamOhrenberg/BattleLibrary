@@ -24,18 +24,20 @@ It is self-hosted: run it on your own server with Docker Compose (see
 ## Features
 
 - **Freeform lists:** like a paper list. Each unit has a name plus optional
-  models, points, wargear, enhancements (each with its own points), and notes.
+  models, points, wargear, enhancements (each with its own points and, if you
+  like, its text for reference), and notes.
   Nothing is required and nothing is checked against game rules; points simply
   add up to a running total.
 - **Typed datasheets:** a unit can also carry its datasheet as you type it:
-  stat line, weapons with their stats and abilities, abilities with full text,
-  and keywords. Save a unit as a preset to type it once and reuse it.
+  stat line (plus named stat lines for models with their own profile), weapons
+  with their stats and abilities, abilities with full text, and keywords. Save a unit as a preset to type it once and reuse it.
 - **Game systems:** the admin defines each system's unit stat line, weapon
   types and their columns, battle sizes, round phases and count, and field
   names (for example, Kill Team says "Operative" instead of "Unit"). The unit
   editor and live games follow the list's system.
 - **List extras:** named sections (for allies or anything else), a warlord
-  marker, attaching one unit to another, reusable unit presets, a printable
+  marker, attaching one unit to another, units embarked in transports (a
+  leader rides with the unit it leads), reusable unit presets, a printable
   play view, and plain-text export.
 - **Friends and profiles:** username search, friend requests, public or private
   profiles.
@@ -47,8 +49,8 @@ It is self-hosted: run it on your own server with Docker Compose (see
   your lists, games, and stats. You can also let it edit your lists, for example
   to type in units from photos of datasheets. Approved by you over OAuth, unable
   to delete anything, and revocable from your profile. A list an assistant has
-  changed is marked "AI edited" for good. Instance admins can turn all of this
-  off.
+  been shown is marked "AI read" for good, and one it has changed "AI edited".
+  Instance admins can turn all of this off.
 - **Mobile first:** designed for a phone at the table, with five color themes.
 - **Installable:** a Progressive Web App. Saving lists and games needs a
   connection.
@@ -256,14 +258,20 @@ Tools: `get_my_account`, `list_army_lists`, `get_army_list`,
 `list_game_systems`, `list_games`, `get_game`, `get_game_stats`,
 `list_live_games`, `get_live_game`, `list_friends`, `get_player_profile`,
 `search_players`. Connections allowed to edit also get `create_army_list`,
-`add_unit`, `update_unit` and `save_preset`. No tool deletes anything. All
+`add_unit`, `update_unit`, `set_stat_line`, `set_warlord`, `attach_unit`,
+`embark_unit` and `save_preset`.
+No tool deletes anything. All
 tools follow the same ownership, visibility and text-length rules as the app.
-Any change made through MCP marks the list "AI edited", and that mark is never
-cleared.
+Every list a tool shows, in full or as a summary (`list_army_lists`,
+`get_army_list`, `get_player_profile`, or a live game whose units came from
+it), is marked "AI read", even when it belongs to another player. Any change
+made through MCP marks the list "AI edited" (and "AI read"). Neither mark is
+ever cleared, and a duplicated list keeps them.
 
 The admin can switch MCP off under Profile > Admin, and `Mcp:Enabled=false`
 forces it off for the whole server. While it is off, `/mcp` and the OAuth
-endpoints return 404 and the UI hides Connected apps and the "AI edited" mark.
+endpoints return 404 and the UI hides Connected apps and the "AI read" and "AI
+edited" marks.
 Existing connections are kept and work again when it is turned back on.
 
 ## Game content

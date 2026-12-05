@@ -840,14 +840,17 @@ function UnitTracker({
           {me.units.length === 0 && <p className="empty-note left">No units yet. Add them as they hit the table.</p>}
           <ul className="unit-list">
             {me.units.map((u) => {
-              const open = u.datasheet !== null && openIds.has(u.id)
+              // Tapping a unit shows its enhancement text and datasheet, when it has either.
+              const enhTexts = (u.enhancements ?? []).filter((x) => x.text)
+              const hasDetail = u.datasheet !== null || enhTexts.length > 0
+              const open = hasDetail && openIds.has(u.id)
               const summary = (
                 <>
                   <span className="unit-top">
                     <span className="unit-name">{u.name}</span>
                     {u.isWarlord && <span className="u-warlord" title="Warlord">★</span>}
                     {u.points > 0 && <span className="u-pts">{u.points}</span>}
-                    {u.datasheet && <span className="u-sheet" aria-hidden="true">{open ? '▴' : '▾'}</span>}
+                    {hasDetail && <span className="u-sheet" aria-hidden="true">{open ? '▴' : '▾'}</span>}
                   </span>
                   {(u.enhancementName || u.wargear.length > 0) && (
                     <span className="unit-sub">
@@ -859,7 +862,7 @@ function UnitTracker({
               )
               return (
               <li className={`unit-row${u.destroyed ? ' dead' : ''}${open ? ' open' : ''}`} key={u.id}>
-                {u.datasheet ? (
+                {hasDetail ? (
                   <button type="button" className="unit-main" aria-expanded={open} onClick={() => toggle(u.id)}>
                     {summary}
                   </button>
@@ -893,6 +896,11 @@ function UnitTracker({
                     </button>
                   </div>
                 )}
+                {open && enhTexts.map((x, i) => (
+                  <p className="u-enh-text" key={i}>
+                    <b>{x.name}:</b> {x.text}
+                  </p>
+                ))}
                 {open && u.datasheet && <DatasheetView sheet={u.datasheet} systemKey={session.gameSystemKey} />}
               </li>
               )

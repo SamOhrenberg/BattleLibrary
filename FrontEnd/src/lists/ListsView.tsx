@@ -6,7 +6,7 @@ import { useTour } from '../onboarding/TourContext'
 import { useToast } from '../ui/Toast'
 import { OverflowMenu } from '../ui/OverflowMenu'
 import { ListBuilder } from './ListBuilder'
-import { AiEditedTag } from '../ui/AiEditedTag'
+import { AiTags } from '../ui/AiTags'
 import './builder.css'
 
 type View = 'index' | 'create' | 'builder'
@@ -330,7 +330,7 @@ function ListRow({
         <div className="li-meta">
           {l.factionName ? `${shortFaction(l.factionName)} · ` : ''}
           {l.entryCount} {l.entryCount === 1 ? 'unit' : 'units'}
-          {l.aiEdited && <AiEditedTag />}
+          <AiTags read={l.aiRead} edited={l.aiEdited} />
         </div>
       </div>
       <OverflowMenu

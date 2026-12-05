@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using BattleLibrary.Api.Lists;
 using BattleLibrary.Api.Auth;
+using BattleLibrary.Api.Games;
 using BattleLibrary.Api.OAuth;
 using BattleLibrary.Api.Social;
 using Microsoft.AspNetCore.Hosting;
@@ -16,7 +17,7 @@ namespace BattleLibrary.Tests.Api;
 [Collection(ApiCollection.Name)]
 public class McpEditToolTests(ApiFactory api)
 {
-    private static readonly string[] EditTools = ["create_army_list", "add_unit", "update_unit", "save_preset"];
+    private static readonly string[] EditTools = ["create_army_list", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset"];
 
     [Fact]
     public async Task A_read_only_connection_sees_no_edit_tools_and_cannot_call_them()
@@ -43,7 +44,7 @@ public class McpEditToolTests(ApiFactory api)
         var tools = await mcp.ToolNamesAsync();
 
         Assert.All(EditTools, t => Assert.Contains(t, tools));
-        Assert.Equal(16, tools.Count);
+        Assert.Equal(20, tools.Count);
         Assert.DoesNotContain(tools, t => t.Contains("delete") || t.Contains("remove"));
     }
 
@@ -130,9 +131,11 @@ public class McpEditToolTests(ApiFactory api)
 
         var add = await mcp.CallAsync("add_unit", new { listId = list.Id, name = "Intruder" });
         var update = await mcp.CallAsync("update_unit", new { listId = list.Id, unitId, points = 1 });
+        var warlord = await mcp.CallAsync("set_warlord", new { listId = list.Id, unitId });
 
         Assert.True(add.IsError);
         Assert.True(update.IsError);
+        Assert.True(warlord.IsError);
         var after = await owner.GetListAsync(list.Id);
         Assert.Equal(100, Assert.Single(after.Entries).Points);
         Assert.False(after.AiEdited);
@@ -174,8 +177,203 @@ public class McpEditToolTests(ApiFactory api)
         await mcp.CallOkAsync("update_unit", new { listId = handMade.Id, unitId, points = 90 });
 
         Assert.True(created.GetProperty("aiEdited").GetBoolean());
-        Assert.True((await user.GetListAsync(created.GetProperty("id").GetGuid())).AiEdited);
-        Assert.True((await user.GetListAsync(handMade.Id)).AiEdited);
+        Assert.True(created.GetProperty("aiRead").GetBoolean());
+        var createdList = await user.GetListAsync(created.GetProperty("id").GetGuid());
+        Assert.True(createdList.AiEdited && createdList.AiRead);
+        var updated = await user.GetListAsync(handMade.Id);
+        Assert.True(updated.AiEdited && updated.AiRead);
+    }
+
+    [Fact]
+    public async Task Reading_a_list_through_mcp_marks_it_ai_read_for_good()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: false);
+        var shown = await user.CreateListAsync("Shown");
+        var other = await user.CreateListAsync("Not shown");
+        var before = await user.GetListAsync(shown.Id);
+        Assert.False(before.AiRead);
+
+        var read = await mcp.CallOkAsync("get_army_list", new { listId = shown.Id });
+
+        Assert.True(read.GetProperty("aiRead").GetBoolean());
+        var after = await user.GetListAsync(shown.Id);
+        Assert.True(after.AiRead);
+        Assert.False(after.AiEdited);
+        Assert.Equal(before.UpdatedAt, after.UpdatedAt);
+        Assert.False((await user.GetListAsync(other.Id)).AiRead);
+
+        // Later edits in the app don't clear it, and a copy keeps it.
+        await user.PutAsJsonAsync($"/api/lists/{shown.Id}", new ListFieldsRequest("Renamed", "wh40k"))
+            .AssertStatusAsync(HttpStatusCode.OK);
+        Assert.True((await user.GetListAsync(shown.Id)).AiRead);
+        var copy = await user.PostAsync($"/api/lists/{shown.Id}/duplicate", null).ReadAsync<ArmyListDto>(HttpStatusCode.Created);
+        Assert.True(copy.AiRead);
+        Assert.False(copy.AiEdited);
+    }
+
+    [Fact]
+    public async Task Listing_lists_through_mcp_marks_every_list_shown()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: false);
+        await user.CreateListAsync("One");
+        await user.CreateListAsync("Two");
+
+        var summaries = await mcp.CallOkAsync("list_army_lists", new { });
+
+        Assert.All(summaries.EnumerateArray(), l => Assert.True(l.GetProperty("aiRead").GetBoolean()));
+        Assert.All(await user.GetAsync("/api/lists").ReadAsync<List<ArmyListSummaryDto>>(), l => Assert.True(l.AiRead));
+    }
+
+    [Fact]
+    public async Task Lists_hidden_from_the_assistant_stay_unmarked()
+    {
+        var owner = await api.NewUserAsync();
+        var list = await owner.CreateListAsync();
+        var me = await owner.GetAsync("/api/auth/me").ReadAsync<UserDto>();
+        var mcp = await ConnectAsync(await api.NewUserAsync(), allowWrite: false);
+
+        var direct = await mcp.CallAsync("get_army_list", new { listId = list.Id });
+        var profile = await mcp.CallOkAsync("get_player_profile", new { username = me.Username });
+
+        Assert.True(direct.IsError);
+        Assert.Equal(0, profile.GetProperty("lists").GetArrayLength());
+        Assert.False((await owner.GetListAsync(list.Id)).AiRead);
+    }
+
+    [Fact]
+    public async Task A_public_profile_read_through_mcp_marks_the_lists_it_shows()
+    {
+        var owner = await api.NewUserAsync();
+        await owner.PutAsJsonAsync("/api/profile", new UpdateProfileRequest("Public", null)).AssertStatusAsync(HttpStatusCode.OK);
+        var list = await owner.CreateListAsync();
+        var me = await owner.GetAsync("/api/auth/me").ReadAsync<UserDto>();
+        var mcp = await ConnectAsync(await api.NewUserAsync(), allowWrite: false);
+
+        var profile = await mcp.CallOkAsync("get_player_profile", new { username = me.Username });
+
+        Assert.True(profile.GetProperty("lists")[0].GetProperty("aiRead").GetBoolean());
+        Assert.True((await owner.GetListAsync(list.Id)).AiRead);
+        var shown = await owner.GetAsync($"/api/users/{me.Username}").ReadAsync<PublicProfileDto>();
+        Assert.True(Assert.Single(shown.Lists).AiRead);
+    }
+
+    [Fact]
+    public async Task A_live_game_read_through_mcp_marks_the_lists_its_units_came_from()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: false);
+        var list = await user.CreateListAsync();
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Squad"));
+        var session = await user.PostAsJsonAsync("/api/game-sessions", new CreateSessionRequest(null, "wh40k", null, null, null))
+            .ReadAsync<SessionDto>(HttpStatusCode.Created);
+        await user.PostAsJsonAsync($"/api/game-sessions/{session.Id}/list", new SetListRequest(list.Id))
+            .AssertStatusAsync(HttpStatusCode.OK);
+        Assert.False((await user.GetListAsync(list.Id)).AiRead);
+
+        await mcp.CallOkAsync("get_live_game", new { sessionId = session.Id });
+
+        Assert.True((await user.GetListAsync(list.Id)).AiRead);
+    }
+
+    [Fact]
+    public async Task Set_stat_line_adds_or_replaces_one_named_line_and_keeps_the_rest()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        var unitId = (await user.AddEntryAsync(list.Id, new EntryFieldsRequest(
+            "Rubric Marines", Points: 100, Wargear: "Inferno boltguns",
+            Datasheet: new DatasheetDto(Stats: [new("M", "6\"")], Keywords: ["Infantry"])))).Entries[0].Id;
+
+        await mcp.CallOkAsync("set_stat_line", new { listId = list.Id, unitId, name = "Aspiring Sorcerer", stats = new[] { new { label = "W", value = "2" } } });
+        await mcp.CallOkAsync("set_stat_line", new { listId = list.Id, unitId, name = "Familiar", stats = new[] { new { label = "M", value = "8\"" } } });
+        await mcp.CallOkAsync("set_stat_line", new { listId = list.Id, unitId, name = "aspiring sorcerer", stats = new[] { new { label = "W", value = "3" } } });
+
+        var unit = Assert.Single((await user.GetListAsync(list.Id)).Entries);
+        var sheet = unit.Datasheet!;
+        Assert.Equal(["aspiring sorcerer", "Familiar"], sheet.StatLines!.Select(l => l.Name));
+        Assert.Equal("3", Assert.Single(sheet.StatLines![0].Stats!).Value);
+        Assert.Equal("6\"", Assert.Single(sheet.Stats!).Value);
+        Assert.Equal(["Infantry"], sheet.Keywords);
+        Assert.Equal((100, "Inferno boltguns"), (unit.Points, unit.Wargear));
+
+        var blank = await mcp.CallAsync("set_stat_line", new { listId = list.Id, unitId, name = " ", stats = new[] { new { label = "W", value = "2" } } });
+        Assert.True(blank.IsError);
+    }
+
+    [Fact]
+    public async Task Set_warlord_keeps_one_warlord_per_list()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Sorcerer"));
+        var ids = (await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Shaman"))).Entries.Select(e => e.Id).ToList();
+
+        await mcp.CallOkAsync("set_warlord", new { listId = list.Id, unitId = ids[0] });
+        var result = await mcp.CallOkAsync("set_warlord", new { listId = list.Id, unitId = ids[1] });
+
+        Assert.True(result.GetProperty("unit").GetProperty("isWarlord").GetBoolean());
+        var after = await user.GetListAsync(list.Id);
+        Assert.Equal(ids[1], Assert.Single(after.Entries, e => e.IsWarlord).Id);
+        Assert.True(after.AiEdited);
+
+        await mcp.CallOkAsync("set_warlord", new { listId = list.Id, unitId = ids[1], isWarlord = false });
+        Assert.DoesNotContain((await user.GetListAsync(list.Id)).Entries, e => e.IsWarlord);
+    }
+
+    [Fact]
+    public async Task Attach_unit_joins_a_squad_one_level_deep_and_detaches()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Rubric Marines"));
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Exalted Sorcerer"));
+        var ids = (await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Infernal Master"))).Entries.Select(e => e.Id).ToList();
+        var (squad, leader, other) = (ids[0], ids[1], ids[2]);
+
+        var result = await mcp.CallOkAsync("attach_unit", new { listId = list.Id, unitId = leader, attachToUnitId = squad });
+
+        Assert.Equal(squad, result.GetProperty("unit").GetProperty("attachedToEntryId").GetGuid());
+        Assert.Equal(squad, (await user.GetListAsync(list.Id)).Entries.Single(e => e.Id == leader).AttachedToEntryId);
+
+        // Nothing nests: not onto the leader, and the squad can't join anything.
+        var ontoLeader = await mcp.CallAsync("attach_unit", new { listId = list.Id, unitId = other, attachToUnitId = leader });
+        var squadAway = await mcp.CallAsync("attach_unit", new { listId = list.Id, unitId = squad, attachToUnitId = other });
+        var self = await mcp.CallAsync("attach_unit", new { listId = list.Id, unitId = other, attachToUnitId = other });
+        Assert.True(ontoLeader.IsError);
+        Assert.Contains("nested", ontoLeader.Text);
+        Assert.True(squadAway.IsError);
+        Assert.True(self.IsError);
+
+        await mcp.CallOkAsync("attach_unit", new { listId = list.Id, unitId = leader });
+        Assert.All((await user.GetListAsync(list.Id)).Entries, e => Assert.Null(e.AttachedToEntryId));
+    }
+
+    [Fact]
+    public async Task Embark_unit_puts_a_led_unit_in_a_transport_and_takes_it_out()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Rhino"));
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Rubric Marines"));
+        var ids = (await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Exalted Sorcerer"))).Entries.Select(e => e.Id).ToList();
+        var (rhino, squad, leader) = (ids[0], ids[1], ids[2]);
+        await mcp.CallOkAsync("attach_unit", new { listId = list.Id, unitId = leader, attachToUnitId = squad });
+
+        await mcp.CallOkAsync("embark_unit", new { listId = list.Id, unitId = leader, transportUnitId = rhino });
+        Assert.Equal(rhino, (await user.GetListAsync(list.Id)).Entries.Single(e => e.Id == squad).EmbarkedInEntryId);
+
+        var nested = await mcp.CallAsync("embark_unit", new { listId = list.Id, unitId = rhino, transportUnitId = squad });
+        Assert.True(nested.IsError);
+        Assert.Contains("nested", nested.Text);
+
+        await mcp.CallOkAsync("embark_unit", new { listId = list.Id, unitId = squad });
+        Assert.All((await user.GetListAsync(list.Id)).Entries, e => Assert.Null(e.EmbarkedInEntryId));
     }
 
     [Fact]
@@ -189,6 +387,7 @@ public class McpEditToolTests(ApiFactory api)
             gameSystemKey = "kill-team",
             unitName = "Sergeant",
             presetName = "Melee",
+            enhancements = new[] { new { name = "Relic", points = 10, text = "Re-roll one hit roll." } },
             datasheet = new { stats = new[] { new { label = "APL", value = "3" } } },
         });
 
@@ -196,6 +395,7 @@ public class McpEditToolTests(ApiFactory api)
         Assert.Equal("Melee", preset.Name);
         Assert.Equal("Sergeant", preset.UnitName);
         Assert.Equal("3", Assert.Single(preset.Datasheet!.Stats!).Value);
+        Assert.Equal("Re-roll one hit roll.", Assert.Single(preset.Enhancements).Text);
     }
 
     [Fact]

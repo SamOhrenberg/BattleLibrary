@@ -28,8 +28,9 @@ public static class McpSetup
         "and friends. Use list_* tools to find ids, then get_* tools for detail. Army lists are freeform: " +
         "every unit field is text the player typed, with no rules data behind it. " +
         "list_game_systems explains each game system key: its stat columns, weapon types, battle sizes and labels. " +
-        "If the player allowed editing, create_army_list, add_unit, update_unit and save_preset are also listed; " +
-        "use them to type units in, for example from photos of datasheets. Nothing can be deleted through these tools.";
+        "If the player allowed editing, create_army_list, add_unit, update_unit, set_stat_line, set_warlord, attach_unit, embark_unit and save_preset are also listed; " +
+        "use them to type units in, for example from photos of datasheets. Nothing can be deleted through these tools. " +
+        "For transparency, the app permanently marks every list these tools show as AI read, and every list they change as AI edited.";
 
     public static void AddBattleLibraryMcp(this IServiceCollection services, AuthenticationBuilder auth, JwtOptions jwt)
     {

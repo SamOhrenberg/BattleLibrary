@@ -5,6 +5,7 @@ import {
   addEntry,
   addForce,
   attachEntry,
+  embarkEntry,
   deleteList,
   entryFields,
   removeEntry,
@@ -25,8 +26,8 @@ import { OverflowMenu } from '../ui/OverflowMenu'
 import { listToText } from './exportList'
 import { PlayView } from './PlayView'
 import { UnitForm, type UnitFormResult } from './UnitForm'
-import { entryTree } from './entryTree'
-import { AiEditedTag } from '../ui/AiEditedTag'
+import { entryTree, itemEntries, itemIds, type EntryItem } from './entryTree'
+import { AiTags } from '../ui/AiTags'
 
 interface Props {
   initial: ArmyList
@@ -51,6 +52,8 @@ const detailsOf = (l: ArmyList): Details => ({
   pointsLimit: l.pointsLimit?.toString() ?? '',
   notes: l.notes ?? '',
 })
+
+const sumPoints = (entries: ListEntry[]) => entries.reduce((n, x) => n + x.cost, 0)
 
 // The unit form: adding into a section, or editing an entry.
 type FormState = { mode: 'add'; forceId: string } | { mode: 'edit'; entry: ListEntry }
@@ -173,6 +176,9 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     if (entry && entry.attachedToEntryId !== result.attachTo) {
       await run(() => attachEntry(list.id, id, result.attachTo))
     }
+    if (result.embarkIn !== undefined) {
+      await run(() => embarkEntry(list.id, id, result.embarkIn ?? null))
+    }
 
     if (!addAnother) setForm(null)
     flashEntry(id)
@@ -198,8 +204,8 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     })
   }
 
-  // Moves a top-level item (with anything attached to it) up or down within its
-  // section, then saves the full order.
+  // Moves a top-level item (with anything attached to it or aboard it) up or
+  // down within its section, then saves the full order.
   async function move(forceId: string, index: number, delta: -1 | 1) {
     const sections = tree.sections.map((s) => ({ ...s, items: [...s.items] }))
     const section = sections.find((s) => s.force.id === forceId)
@@ -207,7 +213,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     const target = index + delta
     if (target < 0 || target >= section.items.length) return
     ;[section.items[index], section.items[target]] = [section.items[target], section.items[index]]
-    const ids = sections.flatMap((s) => s.items.flatMap((item) => [item.entry.id, ...item.attached.map((a) => a.id)]))
+    const ids = sections.flatMap((s) => s.items.flatMap(itemIds))
     await run(() => reorderEntries(list.id, ids))
   }
 
@@ -327,6 +333,13 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
               ))}
             </div>
           )}
+          {e.enhancements
+            .filter((x) => x.text)
+            .map((x, i) => (
+              <p className="entry-enh-text" key={i}>
+                <b>{x.name}:</b> {x.text}
+              </p>
+            ))}
           {e.notes && <div className="entry-note-text">{e.notes}</div>}
         </div>
         <button
@@ -355,6 +368,22 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     )
   }
 
+  // A unit on its own, or boxed with the units attached to it.
+  const renderGroup = (item: EntryItem) => {
+    if (item.attached.length === 0) return renderEntry(item.entry, 'normal')
+    const pts = sumPoints([item.entry, ...item.attached])
+    return (
+      <div className="attached-unit">
+        <div className="attached-head">
+          <span className="attached-label">Attached unit</span>
+          {pts > 0 && <span className="attached-pts">{pts} pts</span>}
+        </div>
+        {item.attached.map((a) => renderEntry(a, 'leader'))}
+        {renderEntry(item.entry, 'embedded')}
+      </div>
+    )
+  }
+
   const renderSection = (forceId: string) => {
     const section = tree.sections.find((s) => s.force.id === forceId)
     const items = section?.items ?? []
@@ -364,7 +393,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     return (
       <div className="custom-list">
         {items.map((item, i) => {
-          const pts = [item.entry, ...item.attached].reduce((n, x) => n + x.cost, 0)
+          const aboard = sumPoints(item.passengers.flatMap(itemEntries))
           return (
             <div className="custom-item" key={item.entry.id}>
               <div className="reorder">
@@ -388,17 +417,19 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
                 </button>
               </div>
               <div className="custom-body">
-                {item.attached.length > 0 ? (
-                  <div className="attached-unit">
+                {renderGroup(item)}
+                {item.passengers.length > 0 && (
+                  <div className="embarked-units">
                     <div className="attached-head">
-                      <span className="attached-label">Attached unit</span>
-                      {pts > 0 && <span className="attached-pts">{pts} pts</span>}
+                      <span className="attached-label">Embarked</span>
+                      {aboard > 0 && <span className="attached-pts">{aboard} pts</span>}
                     </div>
-                    {item.attached.map((a) => renderEntry(a, 'leader'))}
-                    {renderEntry(item.entry, 'embedded')}
+                    {item.passengers.map((p) => (
+                      <div className="embarked-unit" key={p.entry.id}>
+                        {renderGroup(p)}
+                      </div>
+                    ))}
                   </div>
-                ) : (
-                  renderEntry(item.entry, 'normal')
                 )}
               </div>
             </div>
@@ -435,7 +466,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
           />
           <span className="builder-faction">
             {subtitle}
-            {list.aiEdited && <AiEditedTag />}
+            <AiTags read={list.aiRead} edited={list.aiEdited} />
           </span>
         </div>
 

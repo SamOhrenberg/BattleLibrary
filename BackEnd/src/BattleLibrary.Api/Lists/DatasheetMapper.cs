@@ -17,6 +17,7 @@ internal static class DatasheetMapper
     private const int MaxAbilityText = 3000;
     private const int MaxKeywords = 40;
     private const int MaxKeyword = 60;
+    private const int MaxStatLines = 10;
     private const int MaxEnhancements = 10;
     private const int MaxEnhancementName = 200;
 
@@ -30,6 +31,11 @@ internal static class DatasheetMapper
         var sheet = new Datasheet
         {
             Stats = Stats(dto.Stats, MaxStats),
+            // A line needs at least one stat; its name may be blank.
+            StatLines = [.. (dto.StatLines ?? [])
+                .Select(l => new DatasheetStatLine { Name = Clip(l.Name, MaxName) ?? string.Empty, Stats = Stats(l.Stats, MaxStats) })
+                .Where(l => l.Stats.Count > 0)
+                .Take(MaxStatLines)],
             Weapons = [.. (dto.Weapons ?? [])
                 .Select(w => new DatasheetWeapon
                 {
@@ -58,16 +64,22 @@ internal static class DatasheetMapper
                 w.Name, w.Type, [.. w.Stats.Select(s => new StatDto(s.Label, s.Value))], [.. w.Keywords]))],
             [.. sheet.Abilities.Select(a => new AbilityDto(a.Name, a.Text))],
             [.. sheet.Keywords],
-            [.. sheet.FactionKeywords]);
+            [.. sheet.FactionKeywords],
+            [.. (sheet.StatLines ?? []).Select(l => new StatLineDto(l.Name, [.. l.Stats.Select(s => new StatDto(s.Label, s.Value))]))]);
 
     public static List<EntryEnhancement> ToDomain(IReadOnlyList<EnhancementDto>? enhancements) =>
         [.. (enhancements ?? [])
-            .Select(e => new EntryEnhancement { Name = Clip(e.Name, MaxEnhancementName) ?? string.Empty, Points = e.Points })
+            .Select(e => new EntryEnhancement
+            {
+                Name = Clip(e.Name, MaxEnhancementName) ?? string.Empty,
+                Points = e.Points,
+                Text = Clip(e.Text, MaxAbilityText),
+            })
             .Where(e => e.Name.Length > 0)
             .Take(MaxEnhancements)];
 
     public static IReadOnlyList<EnhancementDto> ToDto(IEnumerable<EntryEnhancement> enhancements) =>
-        [.. enhancements.Select(e => new EnhancementDto(e.Name, e.Points))];
+        [.. enhancements.Select(e => new EnhancementDto(e.Name, e.Points, e.Text))];
 
     // A stat needs a value; its label may be blank.
     private static List<DatasheetStat> Stats(IReadOnlyList<StatDto>? stats, int max) =>
