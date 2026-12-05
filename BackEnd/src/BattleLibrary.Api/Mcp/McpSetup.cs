@@ -26,7 +26,8 @@ public static class McpSetup
         "The Battle Library is a tabletop wargaming companion (Warhammer 40,000 and Kill Team). " +
         "These read-only tools return the signed-in player's army lists, logged games, live game sessions, " +
         "and friends. Use list_* tools to find ids, then get_* tools for detail. Army lists are freeform: " +
-        "every unit field is text the player typed, with no rules data behind it.";
+        "every unit field is text the player typed, with no rules data behind it. " +
+        "list_game_systems explains each game system key: its stat columns, weapon types, battle sizes and labels.";
 
     public static void AddBattleLibraryMcp(this IServiceCollection services, AuthenticationBuilder auth, JwtOptions jwt)
     {

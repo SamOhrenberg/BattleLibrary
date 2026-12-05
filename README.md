@@ -243,10 +243,11 @@ The client discovers sign-in through OAuth 2.1 metadata
 the UI to approve read access. Tokens only work on `/mcp`, and disconnecting an
 app under Profile > Connected apps cuts it off immediately.
 
-Tools: `get_my_account`, `list_army_lists`, `get_army_list`, `list_games`,
-`get_game`, `get_game_stats`, `list_live_games`, `get_live_game`,
-`list_friends`, `get_player_profile`, `search_players`. They follow the same
-ownership and profile-visibility rules as the app.
+Tools: `get_my_account`, `list_army_lists`, `get_army_list`,
+`list_game_systems`, `list_games`, `get_game`, `get_game_stats`,
+`list_live_games`, `get_live_game`, `list_friends`, `get_player_profile`,
+`search_players`. They follow the same ownership and profile-visibility rules
+as the app.
 
 ## Game content
 

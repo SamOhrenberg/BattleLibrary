@@ -57,12 +57,17 @@ public sealed class BattleLibraryTools
         Unwrap(await ListEndpoints.GetLists(Principal(context), db, ct));
 
     [McpServerTool(Name = "get_army_list", Title = "Get an army list", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Full contents of one of the player's army lists: faction, detachment, notes, sections, and every unit as the player wrote it (points, model count, wargear, enhancement, notes, warlord flag, and attachment). All fields are free text typed by the player.")]
+    [Description("Full contents of one of the player's army lists: faction, detachment, notes, sections, and every unit as the player wrote it (points, model count, wargear, enhancements, notes, warlord flag, attachment, cost, and an optional datasheet with stats, weapons, abilities and keywords). All fields are free text typed by the player; list_game_systems explains the game system key.")]
     public static async Task<string> GetArmyList(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The list id, from list_army_lists.")] Guid listId,
         CancellationToken ct) =>
         Unwrap(await ListEndpoints.GetList(listId, Principal(context), db, ct));
+
+    [McpServerTool(Name = "list_game_systems", Title = "List game systems", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("The game systems defined on this instance, which every list and game names by key: display name, unit stat columns, weapon types and their columns, battle sizes and their points caps, whether games use points, round phases and count, and the labels the system uses (e.g. Operative for Unit).")]
+    public static async Task<string> ListGameSystems(BattleLibraryDbContext db, CancellationToken ct) =>
+        Unwrap(await GameSystemEndpoints.GetAll(db, ct));
 
     [McpServerTool(Name = "list_games", Title = "List my logged games", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The player's logged game history, newest first: date, game system, result (Win/Loss/Draw), opponent, factions, scores, linked list, and notes.")]
