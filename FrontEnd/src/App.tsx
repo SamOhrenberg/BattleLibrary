@@ -4,6 +4,7 @@ import { useAuth } from './auth/AuthContext'
 import { AuthPage } from './auth/AuthPage'
 import { OAuthConsent } from './auth/OAuthConsent'
 import { readConsentRequest } from './lib/oauth'
+import { useFeatures } from './lib/features'
 import { ListsView } from './lists/ListsView'
 import { GamesView } from './games/GamesView'
 import { ProfileView } from './social/ProfileView'
@@ -56,6 +57,9 @@ const NAV: { id: MainView; label: string; icon: ReactNode }[] = [
 
 function App() {
   const { user, status, logout } = useAuth()
+  const features = useFeatures()
+  // Consent only shows while AI assistant access is on.
+  const consent = features?.mcp ? consentRequest : null
   const [health, setHealth] = useState<Health>({ state: 'loading' })
   const [mainView, setMainView] = useState<MainView>('lists')
   const gameInvites = useGameInvites(status === 'authenticated')
@@ -115,17 +119,17 @@ function App() {
 
       {status === 'loading' && <p className="hint">Restoring session…</p>}
 
-      {status === 'anonymous' && consentRequest && (
+      {status === 'anonymous' && consent && (
         <p className="hint">Sign in to connect an app to your account.</p>
       )}
 
       {status === 'anonymous' && <AuthPage />}
 
-      {status === 'authenticated' && user && consentRequest && (
-        <OAuthConsent request={consentRequest} username={user.username} />
-      )}
+      {status === 'authenticated' && user && consent && <OAuthConsent request={consent} username={user.username} />}
 
-      {status === 'authenticated' && user && !consentRequest && (
+      {status === 'authenticated' && user && consentRequest && !features && <p className="hint">Loading…</p>}
+
+      {status === 'authenticated' && user && !consent && !(consentRequest && !features) && (
         <>
           <nav className="segmented main-nav top" aria-label="Sections">
             {NAV.map((n) => (

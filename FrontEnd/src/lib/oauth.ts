@@ -18,6 +18,7 @@ export interface ConnectedApp {
   clientName: string
   connectedAt: string
   lastUsedAt: string | null
+  canEdit: boolean
 }
 
 // The MCP endpoint people paste into Claude or another MCP client.
@@ -41,8 +42,8 @@ export const getConsentInfo = (r: ConsentRequest) =>
   )
 
 // Returns the URL to send the browser back to (with a code, or an error).
-export const decideConsent = (r: ConsentRequest, approve: boolean) =>
-  send<{ redirectUrl: string }>('/api/oauth/consent', 'POST', { ...r, approve })
+export const decideConsent = (r: ConsentRequest, approve: boolean, allowWrite = false) =>
+  send<{ redirectUrl: string }>('/api/oauth/consent', 'POST', { ...r, approve, allowWrite })
 
 export const getConnectedApps = () => send<ConnectedApp[]>('/api/oauth/apps', 'GET')
 

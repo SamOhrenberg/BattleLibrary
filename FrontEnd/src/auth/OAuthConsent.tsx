@@ -9,11 +9,13 @@ const READ_ACCESS = [
   'Your friends and profiles you can already see',
 ]
 
-// Consent screen for an app (an MCP client like Claude) asking to read this account.
+// Consent screen for an app (an MCP client like Claude) asking to read this account,
+// with an opt-in to let it add and edit units.
 export function OAuthConsent({ request, username }: { request: ConsentRequest; username: string }) {
   const [info, setInfo] = useState<ConsentInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [allowWrite, setAllowWrite] = useState(false)
   // Refuse to render inside a frame, so the Allow button can't be clickjacked.
   const framed = window.top !== window.self
 
@@ -28,7 +30,7 @@ export function OAuthConsent({ request, username }: { request: ConsentRequest; u
     setBusy(true)
     setError(null)
     try {
-      const { redirectUrl } = await decideConsent(request, approve)
+      const { redirectUrl } = await decideConsent(request, approve, approve && allowWrite)
       window.location.assign(redirectUrl)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Something went wrong. Try again.')
@@ -51,7 +53,7 @@ export function OAuthConsent({ request, username }: { request: ConsentRequest; u
       {info && (
         <>
           <p>
-            <strong>{info.clientName}</strong> wants read-only access to your Battle Library account,{' '}
+            <strong>{info.clientName}</strong> wants to connect to your Battle Library account,{' '}
             <strong>{username}</strong>.
           </p>
           <p className="hint">It will be able to see:</p>
@@ -60,9 +62,19 @@ export function OAuthConsent({ request, username }: { request: ConsentRequest; u
               <li key={s}>{s}</li>
             ))}
           </ul>
+          <label className="consent-edit">
+            <input type="checkbox" checked={allowWrite} onChange={(e) => setAllowWrite(e.target.checked)} />
+            <span>
+              Also let it edit my lists
+              <span className="hint">
+                Create lists, add and change units, and save presets, for example from photos of datasheets. It can
+                never delete anything.
+              </span>
+            </span>
+          </label>
           <p className="hint">
-            It cannot change anything. You will return to <strong>{info.redirectHost}</strong>. You can disconnect it
-            any time from your profile.
+            {allowWrite ? 'It cannot delete anything.' : 'It cannot change anything.'} You will return to{' '}
+            <strong>{info.redirectHost}</strong>. You can disconnect it any time from your profile.
           </p>
         </>
       )}

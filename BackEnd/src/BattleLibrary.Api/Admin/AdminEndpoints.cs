@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Security.Cryptography;
 using BattleLibrary.Api.Auth;
+using BattleLibrary.Api.Mcp;
 using BattleLibrary.Domain.Accounts;
 using BattleLibrary.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -26,15 +27,24 @@ public static class AdminEndpoints
         group.MapGet("/invites", GetInvites);
         group.MapPost("/invites", CreateInvite);
         group.MapDelete("/invites/{id:guid}", RevokeInvite);
+
+        routes.MapGet("/api/features", Features);
     }
 
-    private static async Task<IResult> GetSettings(BattleLibraryDbContext db, CancellationToken ct)
+    private static async Task<IResult> Features(IConfiguration config, BattleLibraryDbContext db, CancellationToken ct) =>
+        Results.Ok(new SiteFeaturesDto(await McpAvailability.IsEnabledAsync(config, db, ct)));
+
+    private static async Task<IResult> GetSettings(IConfiguration config, BattleLibraryDbContext db, CancellationToken ct)
     {
-        var open = await db.AppSettings.Select(s => s.RegistrationOpen).FirstOrDefaultAsync(ct);
-        return Results.Ok(new AdminSettingsDto(open));
+        var settings = await db.AppSettings.FirstOrDefaultAsync(ct) ?? new AppSetting();
+        return Results.Ok(ToDto(settings, config));
     }
 
-    private static async Task<IResult> UpdateSettings(UpdateSettingsRequest request, BattleLibraryDbContext db, CancellationToken ct)
+    private static AdminSettingsDto ToDto(AppSetting settings, IConfiguration config) =>
+        new(settings.RegistrationOpen, settings.McpEnabled, McpAvailability.AllowedByServer(config));
+
+    private static async Task<IResult> UpdateSettings(
+        UpdateSettingsRequest request, IConfiguration config, BattleLibraryDbContext db, CancellationToken ct)
     {
         var settings = await db.AppSettings.FirstOrDefaultAsync(ct);
         if (settings is null)
@@ -43,9 +53,10 @@ public static class AdminEndpoints
             db.AppSettings.Add(settings);
         }
         settings.RegistrationOpen = request.RegistrationOpen;
+        settings.McpEnabled = request.McpEnabled ?? settings.McpEnabled;
         settings.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new AdminSettingsDto(settings.RegistrationOpen));
+        return Results.Ok(ToDto(settings, config));
     }
 
     private static async Task<IResult> GetInvites(BattleLibraryDbContext db, CancellationToken ct)

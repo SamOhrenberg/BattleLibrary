@@ -10,6 +10,7 @@ import {
   type Invite,
 } from '../lib/admin'
 import { useAuth } from '../auth/AuthContext'
+import { loadFeatures } from '../lib/features'
 import { GameSystemsAdmin } from './GameSystemsAdmin'
 
 // Site administration, shown on the Profile page for admins only: toggle open
@@ -17,6 +18,7 @@ import { GameSystemsAdmin } from './GameSystemsAdmin'
 export function AdminPanel() {
   const { user } = useAuth()
   const [regOpen, setRegOpen] = useState<boolean | null>(null)
+  const [mcp, setMcp] = useState<{ enabled: boolean; allowed: boolean } | null>(null)
   const [invites, setInvites] = useState<Invite[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -32,7 +34,10 @@ export function AdminPanel() {
   useEffect(() => {
     if (!isAdmin) return
     getAdminSettings()
-      .then((s) => setRegOpen(s.registrationOpen))
+      .then((s) => {
+        setRegOpen(s.registrationOpen)
+        setMcp({ enabled: s.mcpEnabled, allowed: s.mcpAllowedByServer })
+      })
       .catch(() => setError('Could not load admin settings.'))
     getInvites()
       .then(setInvites)
@@ -46,10 +51,25 @@ export function AdminPanel() {
     setBusy(true)
     setError(null)
     try {
-      const next = await updateAdminSettings(!regOpen)
+      const next = await updateAdminSettings({ registrationOpen: !regOpen })
       setRegOpen(next.registrationOpen)
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Could not update registration.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function toggleMcp() {
+    if (regOpen === null || mcp === null) return
+    setBusy(true)
+    setError(null)
+    try {
+      const next = await updateAdminSettings({ registrationOpen: regOpen, mcpEnabled: !mcp.enabled })
+      setMcp({ enabled: next.mcpEnabled, allowed: next.mcpAllowedByServer })
+      await loadFeatures(true)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Could not update AI assistant access.')
     } finally {
       setBusy(false)
     }
@@ -118,6 +138,30 @@ export function AdminPanel() {
           aria-checked={regOpen === true}
           disabled={busy || regOpen === null}
           onClick={toggleRegistration}
+        >
+          <span className="toggle-knob" />
+        </button>
+      </div>
+
+      <div className="admin-row">
+        <div>
+          <div className="admin-row-title">AI assistants (MCP)</div>
+          <p className="vis-hint">
+            {mcp && !mcp.allowed
+              ? 'Turned off for this server by MCP_ENABLED=false.'
+              : mcp?.enabled
+                ? 'Players can connect Claude or another MCP client to their account.'
+                : 'Off: no one can connect an AI assistant, and the app hides every mention of it.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          className={`toggle${mcp?.enabled && mcp.allowed ? ' on' : ''}`}
+          role="switch"
+          aria-checked={mcp?.enabled === true && mcp.allowed}
+          aria-label="AI assistants (MCP)"
+          disabled={busy || mcp === null || !mcp.allowed}
+          onClick={toggleMcp}
         >
           <span className="toggle-knob" />
         </button>

@@ -3,6 +3,7 @@ import { ApiError } from '../lib/api'
 import { useToast } from '../ui/Toast'
 import { AdminPanel } from './AdminPanel'
 import { ConnectedApps } from './ConnectedApps'
+import { useMcpOn } from '../lib/features'
 import { getLists, setListFeatured, type ArmyListSummary } from '../lib/lists'
 import {
   acceptFriendRequest,
@@ -20,6 +21,7 @@ import {
 } from '../lib/social'
 import { PublicProfile } from './PublicProfile'
 import { THEMES, applyTheme, getTheme } from '../styles/theme'
+import { AiEditedTag } from '../ui/AiEditedTag'
 import './social.css'
 
 type Tab = 'profile' | 'friends' | 'find'
@@ -83,6 +85,7 @@ export function ProfileView({ username, email }: { username: string; email: stri
 }
 
 function ProfileTab({ username, email, onPreview }: { username: string; email: string; onPreview: () => void }) {
+  const mcp = useMcpOn()
   const [visibility, setVisibility] = useState('Private')
   const [bio, setBio] = useState('')
   const [savedState, setSavedState] = useState({ visibility: 'Private', bio: '' })
@@ -199,7 +202,7 @@ function ProfileTab({ username, email, onPreview }: { username: string; email: s
       </button>
 
       <HighlightLists isPublic={savedState.visibility === 'Public'} />
-      <ConnectedApps />
+      {mcp && <ConnectedApps />}
       <AdminPanel />
     </div>
   )
@@ -287,6 +290,7 @@ function HighlightLists({ isPublic }: { isPublic: boolean }) {
                 <div className="li-name">{l.name}</div>
                 <div className="li-meta">
                   {l.factionName} · {l.entryCount} {l.entryCount === 1 ? 'entry' : 'entries'}
+                  {l.aiEdited && <AiEditedTag />}
                 </div>
               </div>
               <button

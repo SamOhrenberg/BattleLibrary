@@ -1,3 +1,4 @@
+import { mcpOn } from '../lib/features'
 import { systemName } from '../lib/gameSystems'
 import type { ArmyList, ListEntry } from '../lib/lists'
 import { entryTree } from './entryTree'
@@ -9,6 +10,7 @@ export function listToText(list: ArmyList): string {
   lines.push(`${list.name}${pts ? ` - ${list.total}${list.pointsLimit != null ? `/${list.pointsLimit}` : ''} pts` : ''}`)
   lines.push([systemName(list.gameSystemKey), list.factionName].filter(Boolean).join(' · '))
   if (list.detachment) lines.push(`Detachment: ${list.detachment}`)
+  if (list.aiEdited && mcpOn()) lines.push('AI edited: an AI assistant has changed this list')
   if (list.notes) lines.push('', list.notes)
   lines.push('')
 

@@ -6,6 +6,10 @@ import type { GameSystem } from './gameSystems'
 
 export interface AdminSettings {
   registrationOpen: boolean
+  // The admin's switch for AI assistant access (MCP).
+  mcpEnabled: boolean
+  // False when MCP_ENABLED=false turns it off for the whole server.
+  mcpAllowedByServer: boolean
 }
 
 export interface Invite {
@@ -68,8 +72,8 @@ export function getAdminSettings(): Promise<AdminSettings> {
   return send<AdminSettings>('/api/admin/settings', 'GET')
 }
 
-export function updateAdminSettings(registrationOpen: boolean): Promise<AdminSettings> {
-  return send<AdminSettings>('/api/admin/settings', 'PUT', { registrationOpen })
+export function updateAdminSettings(changes: { registrationOpen: boolean; mcpEnabled?: boolean }): Promise<AdminSettings> {
+  return send<AdminSettings>('/api/admin/settings', 'PUT', changes)
 }
 
 export function getInvites(): Promise<Invite[]> {

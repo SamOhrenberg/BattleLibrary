@@ -67,4 +67,20 @@ public class OAuthRulesTests
         Assert.False(OAuthRules.IsValidChallenge(Challenge + "A"));
         Assert.False(OAuthRules.IsValidChallenge(null));
     }
+
+    [Fact]
+    public void Editing_is_added_to_reading_only_when_allowed()
+    {
+        Assert.Equal("mcp:read", OAuthRules.GrantScope(allowWrite: false));
+        Assert.Equal("mcp:read mcp:write", OAuthRules.GrantScope(allowWrite: true));
+    }
+
+    [Theory]
+    [InlineData("mcp:read mcp:write", "mcp:write", true)]
+    [InlineData("mcp:read", "mcp:read", true)]
+    [InlineData("mcp:read", "mcp:write", false)]
+    [InlineData("mcp:read mcp:writer", "mcp:write", false)]
+    [InlineData(null, "mcp:read", false)]
+    public void Scopes_match_whole_words(string? scope, string wanted, bool expected) =>
+        Assert.Equal(expected, OAuthRules.HasScope(scope, wanted));
 }

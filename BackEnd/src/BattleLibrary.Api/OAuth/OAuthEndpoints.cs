@@ -59,7 +59,7 @@ public static class OAuthEndpoints
             ["code_challenge_methods_supported"] = new[] { "S256" },
             ["token_endpoint_auth_methods_supported"] = new[] { "none" },
             ["revocation_endpoint_auth_methods_supported"] = new[] { "none" },
-            ["scopes_supported"] = new[] { OAuthRules.McpReadScope },
+            ["scopes_supported"] = new[] { OAuthRules.McpReadScope, OAuthRules.McpWriteScope },
             ["authorization_response_iss_parameter_supported"] = true,
         });
     }
@@ -198,14 +198,15 @@ public static class OAuthEndpoints
         {
             UserId = userId,
             ClientId = client.Id,
-            Scope = OAuthRules.McpReadScope,
+            Scope = OAuthRules.GrantScope(request.AllowWrite),
             CodeHash = OAuthRules.Hash(code),
             CodeChallenge = request.CodeChallenge,
             RedirectUri = request.RedirectUri,
             CodeExpiresAt = now.AddMinutes(options.Value.CodeMinutes),
         });
         await db.SaveChangesAsync(ct);
-        loggers.CreateLogger("OAuth").LogInformation("OAuth consent granted to {ClientName} ({ClientId})", client.ClientName, client.PublicId);
+        loggers.CreateLogger("OAuth").LogInformation(
+            "OAuth consent granted to {ClientName} ({ClientId}), edit: {AllowWrite}", client.ClientName, client.PublicId, request.AllowWrite);
 
         return Results.Ok(new ConsentResultDto(OAuthRules.AppendQuery(request.RedirectUri,
         [
@@ -355,12 +356,13 @@ public static class OAuthEndpoints
         {
             return Results.Unauthorized();
         }
-        var apps = await db.OAuthGrants
+        var grants = await db.OAuthGrants
             .Where(g => g.UserId == userId && g.RevokedAt == null && g.CodeUsedAt != null)
             .OrderByDescending(g => g.LastUsedAt)
-            .Select(g => new ConnectedAppDto(g.Id, g.Client.ClientName, g.CodeUsedAt!.Value, g.LastUsedAt))
+            .Select(g => new { g.Id, g.Client.ClientName, ConnectedAt = g.CodeUsedAt!.Value, g.LastUsedAt, g.Scope })
             .ToListAsync(ct);
-        return Results.Ok(apps);
+        return Results.Ok(grants.Select(g => new ConnectedAppDto(
+            g.Id, g.ClientName, g.ConnectedAt, g.LastUsedAt, OAuthRules.HasScope(g.Scope, OAuthRules.McpWriteScope))));
     }
 
     private static async Task<IResult> Disconnect(
@@ -432,11 +434,12 @@ public sealed record RegisterClientRequest(
     [property: JsonPropertyName("client_name")] string? ClientName,
     [property: JsonPropertyName("redirect_uris")] List<string>? RedirectUris);
 
+// AllowWrite is the player's opt-in to let the app add and edit units.
 public sealed record ConsentRequest(
-    string ClientId, string RedirectUri, string CodeChallenge, string? State, bool Approve);
+    string ClientId, string RedirectUri, string CodeChallenge, string? State, bool Approve, bool AllowWrite = false);
 
 public sealed record ConsentInfoDto(string ClientName, string RedirectHost, DateTimeOffset RegisteredAt);
 
 public sealed record ConsentResultDto(string RedirectUrl);
 
-public sealed record ConnectedAppDto(Guid Id, string ClientName, DateTimeOffset ConnectedAt, DateTimeOffset? LastUsedAt);
+public sealed record ConnectedAppDto(Guid Id, string ClientName, DateTimeOffset ConnectedAt, DateTimeOffset? LastUsedAt, bool CanEdit);

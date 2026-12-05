@@ -128,6 +128,7 @@ if (bundledFrontend)
 }
 app.UseApiRequestLogging();
 app.UseCors(FrontendCorsPolicy);
+app.UseMcpSwitch();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

@@ -24,10 +24,12 @@ public static class McpSetup
 
     private const string Instructions =
         "The Battle Library is a tabletop wargaming companion (Warhammer 40,000 and Kill Team). " +
-        "These read-only tools return the signed-in player's army lists, logged games, live game sessions, " +
+        "These tools return the signed-in player's army lists, logged games, live game sessions, " +
         "and friends. Use list_* tools to find ids, then get_* tools for detail. Army lists are freeform: " +
         "every unit field is text the player typed, with no rules data behind it. " +
-        "list_game_systems explains each game system key: its stat columns, weapon types, battle sizes and labels.";
+        "list_game_systems explains each game system key: its stat columns, weapon types, battle sizes and labels. " +
+        "If the player allowed editing, create_army_list, add_unit, update_unit and save_preset are also listed; " +
+        "use them to type units in, for example from photos of datasheets. Nothing can be deleted through these tools.";
 
     public static void AddBattleLibraryMcp(this IServiceCollection services, AuthenticationBuilder auth, JwtOptions jwt)
     {
@@ -37,7 +39,18 @@ public static class McpSetup
                 options.ServerInstructions = Instructions;
             })
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
-            .WithTools<BattleLibraryTools>();
+            .WithTools<BattleLibraryTools>()
+            .WithTools<BattleLibraryEditTools>()
+            // Read-only connections only see the read-only tools.
+            .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
+            {
+                var result = await next(context, ct);
+                if (!CanEdit(context.User))
+                {
+                    result.Tools = [.. result.Tools.Where(t => t.Annotations?.ReadOnlyHint == true)];
+                }
+                return result;
+            }));
 
         auth.AddJwtBearer(Scheme, options =>
             {
@@ -67,7 +80,7 @@ public static class McpSetup
                     {
                         Resource = $"{issuer}{Path}",
                         AuthorizationServers = [issuer],
-                        ScopesSupported = [OAuthRules.McpReadScope],
+                        ScopesSupported = [OAuthRules.McpReadScope, OAuthRules.McpWriteScope],
                         BearerMethodsSupported = ["header"],
                         ResourceName = "The Battle Library",
                     };
@@ -78,8 +91,15 @@ public static class McpSetup
         services.AddAuthorizationBuilder().AddPolicy(Policy, policy => policy
             .AddAuthenticationSchemes(Scheme)
             .RequireAuthenticatedUser()
-            .RequireClaim("scope", OAuthRules.McpReadScope));
+            .RequireAssertion(context => OAuthRules.HasScope(context.User.FindFirstValue("scope"), OAuthRules.McpReadScope)));
     }
+
+    // Only MCP access tokens carry a grant id.
+    public static bool IsAssistant(ClaimsPrincipal principal) => principal.HasClaim(c => c.Type == "grant_id");
+
+    // Whether the player let this connection edit.
+    public static bool CanEdit(ClaimsPrincipal? user) =>
+        OAuthRules.HasScope(user?.FindFirstValue("scope"), OAuthRules.McpWriteScope);
 
     public static void MapBattleLibraryMcp(this WebApplication app) =>
         app.MapMcp(Path)

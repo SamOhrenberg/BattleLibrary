@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BattleLibrary.Api.Mcp;
 using BattleLibrary.Domain.Lists;
 using BattleLibrary.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -54,10 +55,10 @@ public static partial class ListEndpoints
 
         return Results.Ok(lists.Select(l => new ArmyListSummaryDto(
             l.Id, l.Name, l.GameSystemKey, l.FactionName, l.PointsLimit,
-            Total(l), l.Entries.Count, l.Featured, l.UpdatedAt)));
+            Total(l), l.Entries.Count, l.Featured, l.AiEdited, l.UpdatedAt)));
     }
 
-    private static async Task<IResult> CreateList(
+    internal static async Task<IResult> CreateList(
         ListFieldsRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)
@@ -68,6 +69,7 @@ public static partial class ListEndpoints
         var list = new ArmyList { UserId = userId };
         ApplyListFields(list, request, await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct));
         list.Forces.Add(new ListForce { Name = DefaultForceName, SortOrder = 0 });
+        list.AiEdited = McpSetup.IsAssistant(principal);
         db.ArmyLists.Add(list);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/lists/{list.Id}", ToDto(list));
@@ -96,7 +98,7 @@ public static partial class ListEndpoints
             return Results.NotFound();
         }
         ApplyListFields(list, request, await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct));
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     private static async Task<IResult> DuplicateList(Guid id, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
@@ -147,6 +149,7 @@ public static partial class ListEndpoints
             Detachment = source.Detachment,
             PointsLimit = source.PointsLimit,
             Notes = source.Notes,
+            AiEdited = source.AiEdited || McpSetup.IsAssistant(principal),
             Forces = [.. forceBySource.Values],
             Entries = [.. entryBySource.Values],
         };
@@ -210,7 +213,7 @@ public static partial class ListEndpoints
             Name = Clip(request.Name, 200) ?? $"Section {list.Forces.Count + 1}",
             SortOrder = list.Forces.Count == 0 ? 0 : list.Forces.Max(f => f.SortOrder) + 1,
         });
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     private static async Task<IResult> RenameForce(
@@ -227,7 +230,7 @@ public static partial class ListEndpoints
             return Results.NotFound();
         }
         force.Name = Clip(request.Name, 200) ?? force.Name;
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     private static async Task<IResult> RemoveForce(
@@ -253,10 +256,10 @@ public static partial class ListEndpoints
             RemoveEntry(list, e);
         }
         list.Forces.Remove(force);
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
-    private static async Task<IResult> AddEntry(
+    internal static async Task<IResult> AddEntry(
         Guid id, EntryFieldsRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)
@@ -284,10 +287,10 @@ public static partial class ListEndpoints
             return problem;
         }
         list.Entries.Add(entry);
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
-    private static async Task<IResult> UpdateEntry(
+    internal static async Task<IResult> UpdateEntry(
         Guid id, Guid entryId, EntryFieldsRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)
@@ -304,7 +307,7 @@ public static partial class ListEndpoints
         {
             return problem;
         }
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     // Applies the owner's custom entry ordering: SortOrder follows the given id
@@ -331,7 +334,7 @@ public static partial class ListEndpoints
         {
             e.SortOrder = position.TryGetValue(e.Id, out var p) ? p : next++;
         }
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     // One warlord per list: marking an entry clears the others.
@@ -352,7 +355,7 @@ public static partial class ListEndpoints
         {
             e.IsWarlord = request.IsWarlord && e.Id == entryId;
         }
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     // Attaches one entry to another (one level deep, so groups stay simple). A
@@ -389,7 +392,7 @@ public static partial class ListEndpoints
         {
             entry.AttachedToEntryId = null;
         }
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     private static async Task<IResult> DeleteEntry(
@@ -406,7 +409,7 @@ public static partial class ListEndpoints
             return Results.NotFound();
         }
         RemoveEntry(list, entry);
-        return await Save(db, list, ct);
+        return await Save(db, list, principal, ct);
     }
 
     // ---- helpers ----
@@ -468,9 +471,11 @@ public static partial class ListEndpoints
         return force;
     }
 
-    private static async Task<IResult> Save(BattleLibraryDbContext db, ArmyList list, CancellationToken ct)
+    // A change made through an MCP token marks the list as AI edited for good.
+    private static async Task<IResult> Save(BattleLibraryDbContext db, ArmyList list, ClaimsPrincipal principal, CancellationToken ct)
     {
         list.UpdatedAt = DateTimeOffset.UtcNow;
+        list.AiEdited |= McpSetup.IsAssistant(principal);
         await db.SaveChangesAsync(ct);
         return Results.Ok(ToDto(list));
     }
@@ -512,7 +517,7 @@ public static partial class ListEndpoints
             .ToList();
         return new ArmyListDto(
             list.Id, list.Name, list.GameSystemKey, list.FactionName, list.Detachment, list.PointsLimit, list.Notes,
-            Total(list), list.Featured, forces, list.UpdatedAt, entries);
+            Total(list), list.Featured, list.AiEdited, forces, list.UpdatedAt, entries);
     }
 
     private static IResult Problem(string field, string message) =>

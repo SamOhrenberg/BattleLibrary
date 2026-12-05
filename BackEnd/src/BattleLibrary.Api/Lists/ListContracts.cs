@@ -102,6 +102,7 @@ public sealed record ArmyListSummaryDto(
     int Total,
     int EntryCount,
     bool Featured,
+    bool AiEdited,
     DateTimeOffset UpdatedAt);
 
 public sealed record ArmyListDto(
@@ -114,6 +115,8 @@ public sealed record ArmyListDto(
     string? Notes,
     int Total,
     bool Featured,
+    // Changed at some point by an AI assistant through MCP.
+    bool AiEdited,
     IReadOnlyList<ListForceDto> Forces,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<ListEntryDto> Entries);

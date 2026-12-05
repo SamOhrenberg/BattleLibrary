@@ -44,8 +44,11 @@ It is self-hosted: run it on your own server with Docker Compose (see
   history and win rate. Invite friends, or add guests and run the whole game
   from one device. Lists are optional: units can be typed in as play happens.
 - **AI assistant access (MCP):** connect Claude or another MCP client to read
-  your lists, games, and stats. Read-only, approved by you over
-  OAuth, and revocable from your profile.
+  your lists, games, and stats. You can also let it edit your lists, for example
+  to type in units from photos of datasheets. Approved by you over OAuth, unable
+  to delete anything, and revocable from your profile. A list an assistant has
+  changed is marked "AI edited" for good. Instance admins can turn all of this
+  off.
 - **Mobile first:** designed for a phone at the table, with five color themes.
 - **Installable:** a Progressive Web App. Saving lists and games needs a
   connection.
@@ -227,6 +230,7 @@ Create an `appsettings.json` (gitignored) to override the defaults without modif
 | `OAuth:FrontendUrl` | UI base URL where MCP clients are sent to approve access (with trailing slash); defaults to the request's origin when the UI is bundled |
 | `OAuth:PublicUrl` | Optional public API base URL for OAuth metadata; defaults to the request's scheme and host |
 | `OAuth:AccessTokenMinutes`, `OAuth:RefreshTokenDays` | MCP token lifetimes, default 60 minutes and 30 days |
+| `Mcp:Enabled` | `false` turns off MCP, its OAuth endpoints and every mention of AI assistants in the UI, whatever the admin switch says (default `true`; `MCP_ENABLED` in the compose file) |
 
 The UI reads one build-time variable (see `FrontEnd/.env.example`):
 
@@ -235,7 +239,7 @@ The UI reads one build-time variable (see `FrontEnd/.env.example`):
 
 ### MCP server
 
-The API serves a read-only [Model Context Protocol](https://modelcontextprotocol.io/)
+The API serves a [Model Context Protocol](https://modelcontextprotocol.io/)
 endpoint at `/mcp` (Streamable HTTP). Add it to an MCP client as a remote
 server, for example in Claude as a custom connector with the URL
 `https://<your-host>/mcp`, or locally with
@@ -244,14 +248,23 @@ server, for example in Claude as a custom connector with the URL
 The client discovers sign-in through OAuth 2.1 metadata
 (`/.well-known/oauth-protected-resource/mcp` and
 `/.well-known/oauth-authorization-server`), registers itself, and sends you to
-the UI to approve read access. Tokens only work on `/mcp`, and disconnecting an
-app under Profile > Connected apps cuts it off immediately.
+the UI to approve access. Every connection can read; editing is a separate
+opt-in on the consent screen, off by default. Tokens only work on `/mcp`, and
+disconnecting an app under Profile > Connected apps cuts it off immediately.
 
 Tools: `get_my_account`, `list_army_lists`, `get_army_list`,
 `list_game_systems`, `list_games`, `get_game`, `get_game_stats`,
 `list_live_games`, `get_live_game`, `list_friends`, `get_player_profile`,
-`search_players`. They follow the same ownership and profile-visibility rules
-as the app.
+`search_players`. Connections allowed to edit also get `create_army_list`,
+`add_unit`, `update_unit` and `save_preset`. No tool deletes anything. All
+tools follow the same ownership, visibility and text-length rules as the app.
+Any change made through MCP marks the list "AI edited", and that mark is never
+cleared.
+
+The admin can switch MCP off under Profile > Admin, and `Mcp:Enabled=false`
+forces it off for the whole server. While it is off, `/mcp` and the OAuth
+endpoints return 404 and the UI hides Connected apps and the "AI edited" mark.
+Existing connections are kept and work again when it is turned back on.
 
 ## Game content
 

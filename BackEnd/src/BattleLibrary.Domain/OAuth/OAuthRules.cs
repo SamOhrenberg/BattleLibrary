@@ -7,6 +7,15 @@ namespace BattleLibrary.Domain.OAuth;
 public static class OAuthRules
 {
     public const string McpReadScope = "mcp:read";
+    public const string McpWriteScope = "mcp:write";
+
+    // Every grant can read; editing is the player's opt-in at consent.
+    public static string GrantScope(bool allowWrite) =>
+        allowWrite ? $"{McpReadScope} {McpWriteScope}" : McpReadScope;
+
+    // Scope is a space-separated list (RFC 6749 3.3).
+    public static bool HasScope(string? scope, string wanted) =>
+        scope is not null && scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).Contains(wanted, StringComparer.Ordinal);
 
     private static readonly HashSet<string> BlockedSchemes = new(StringComparer.OrdinalIgnoreCase)
     {

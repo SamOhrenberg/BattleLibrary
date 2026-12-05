@@ -42,7 +42,7 @@ public static partial class ListEndpoints
     }
 
     // Saving over a same-named preset for the same unit and system overwrites it.
-    private static async Task<IResult> CreatePreset(
+    internal static async Task<IResult> CreatePreset(
         PresetFieldsRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)

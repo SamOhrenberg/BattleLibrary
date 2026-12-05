@@ -340,6 +340,31 @@ code {
   gap: 4px;
 }
 
+.consent-edit {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  margin: 4px 0 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.consent-edit input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.consent-edit .hint {
+  display: block;
+  margin-top: 2px;
+}
+
 .consent-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -12,8 +12,12 @@ public sealed record UserDto(Guid Id, string Username, string Email, string Visi
 public sealed record RegistrationStatusDto(bool Open);
 
 // Admin: site settings + invite management.
-public sealed record AdminSettingsDto(bool RegistrationOpen);
-public sealed record UpdateSettingsRequest(bool RegistrationOpen);
+// McpAllowedByServer is false when the Mcp:Enabled setting turns MCP off, overriding McpEnabled.
+public sealed record AdminSettingsDto(bool RegistrationOpen, bool McpEnabled, bool McpAllowedByServer);
+public sealed record UpdateSettingsRequest(bool RegistrationOpen, bool? McpEnabled = null);
+
+// Optional features the UI shows or hides.
+public sealed record SiteFeaturesDto(bool Mcp);
 public sealed record CreateInviteRequest(string? Email, int? MaxUses, int? ExpiresInDays);
 public sealed record InviteDto(
     Guid Id, string Token, string? Email, DateTimeOffset? ExpiresAt,

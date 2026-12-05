@@ -10,5 +10,8 @@ public class AppSetting
     // register. New lists stay invite-only until an admin flips this on.
     public bool RegistrationOpen { get; set; }
 
+    // Lets players connect AI assistants over MCP. The Mcp:Enabled setting can force it off.
+    public bool McpEnabled { get; set; } = true;
+
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
 }

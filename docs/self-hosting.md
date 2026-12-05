@@ -16,6 +16,7 @@ PostgreSQL 17 (16 also works) and about 100 to 150 MB of memory.
    becomes the admin. After that, registration is invite-only.
 3. On the Profile page, the **Admin** section lets you:
    - open or close sign-ups;
+   - turn AI assistant access (MCP) on or off;
    - create invites, either bound to an email or as a shareable link;
    - edit **game systems**.
 
@@ -186,6 +187,7 @@ for its own table before it creates it, and it is harmless.
 | Setting | Purpose |
 |---|---|
 | `AXIOM_TOKEN` in `.env` | Ships logs to Axiom; otherwise logs go to the container console |
+| `MCP_ENABLED` in `.env` | `false` turns off AI assistant access (MCP) and hides it in the app, overriding the admin switch. Default `true` |
 | `Feedback__GitHubToken` | Turns on in-app feedback, filed as GitHub issues. Use a fine-grained token with Issues read/write on one repository |
 | `Feedback__Repository` | `owner/name` of the repository that receives that feedback. **Set it to your own repository**; the default is the upstream project |
 
@@ -195,12 +197,18 @@ Without a token, the feedback button says feedback is off.
 ## Connecting an AI assistant (MCP)
 
 Each user can connect an MCP client, such as Claude, to read their own lists,
-games, and stats:
+games, and stats, and optionally to add and edit units in their lists:
 
 - **URL:** `https://<your-domain>/mcp`
 - **Sign-in:** the client registers itself, then sends the user to the app to
-  approve read-only access.
+  approve access. Reading is always included; editing lists is a separate
+  checkbox, off by default. No tool can delete anything.
 - **Disconnecting:** Profile > Connected apps cuts a client off immediately.
+- **AI edited:** a list changed through MCP is marked "AI edited" for good.
+- **Turning it off:** the admin switch under Profile > Admin, or
+  `MCP_ENABLED=false` in `.env` to force it off. While it is off, the MCP and
+  OAuth endpoints return 404 and the app shows no trace of AI assistants.
+  Connections are kept and work again if it is turned back on.
 
 The endpoint needs HTTPS and the correct public address (see `PUBLIC_URL`
 above).

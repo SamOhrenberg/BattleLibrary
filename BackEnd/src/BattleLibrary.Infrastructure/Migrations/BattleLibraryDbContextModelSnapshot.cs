@@ -28,6 +28,9 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<int>("Id")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("McpEnabled")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("RegistrationOpen")
                         .HasColumnType("boolean");
 
@@ -410,6 +413,9 @@ namespace BattleLibrary.Infrastructure.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<bool>("AiEdited")
+                        .HasColumnType("boolean");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");

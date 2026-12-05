@@ -26,6 +26,7 @@ services:
       OAuth__PublicUrl: "${PUBLIC_URL:-}"
       OAuth__FrontendUrl: "${PUBLIC_URL:-}"
       Axiom__Token: "${AXIOM_TOKEN:-}"
+      Mcp__Enabled: "${MCP_ENABLED:-true}"
     networks:
       - default
       - internal

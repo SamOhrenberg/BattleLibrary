@@ -26,6 +26,7 @@ import { listToText } from './exportList'
 import { PlayView } from './PlayView'
 import { UnitForm, type UnitFormResult } from './UnitForm'
 import { entryTree } from './entryTree'
+import { AiEditedTag } from '../ui/AiEditedTag'
 
 interface Props {
   initial: ArmyList
@@ -432,7 +433,10 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
             aria-label="List name"
             maxLength={120}
           />
-          <span className="builder-faction">{subtitle}</span>
+          <span className="builder-faction">
+            {subtitle}
+            {list.aiEdited && <AiEditedTag />}
+          </span>
         </div>
 
         <div className="builder-meta">

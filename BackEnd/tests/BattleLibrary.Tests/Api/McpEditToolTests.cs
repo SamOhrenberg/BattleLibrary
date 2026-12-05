@@ -1,0 +1,358 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using BattleLibrary.Api.Lists;
+using BattleLibrary.Api.Auth;
+using BattleLibrary.Api.OAuth;
+using BattleLibrary.Api.Social;
+using Microsoft.AspNetCore.Hosting;
+using Xunit;
+
+namespace BattleLibrary.Tests.Api;
+
+[Collection(ApiCollection.Name)]
+public class McpEditToolTests(ApiFactory api)
+{
+    private static readonly string[] EditTools = ["create_army_list", "add_unit", "update_unit", "save_preset"];
+
+    [Fact]
+    public async Task A_read_only_connection_sees_no_edit_tools_and_cannot_call_them()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: false);
+
+        var tools = await mcp.ToolNamesAsync();
+        Assert.Contains("get_army_list", tools);
+        Assert.DoesNotContain(tools, EditTools.Contains);
+
+        var call = await mcp.CallAsync("create_army_list", new { name = "Sneaky", gameSystemKey = "wh40k" });
+        Assert.True(call.IsError);
+        Assert.Contains("can only read", call.Text);
+        Assert.Empty(await user.GetAsync("/api/lists").ReadAsync<List<ArmyListSummaryDto>>());
+    }
+
+    [Fact]
+    public async Task An_edit_connection_adds_tools_but_none_that_delete()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+
+        var tools = await mcp.ToolNamesAsync();
+
+        Assert.All(EditTools, t => Assert.Contains(t, tools));
+        Assert.Equal(16, tools.Count);
+        Assert.DoesNotContain(tools, t => t.Contains("delete") || t.Contains("remove"));
+    }
+
+    [Fact]
+    public async Task Connected_apps_and_the_token_show_whether_editing_was_allowed()
+    {
+        var user = await api.NewUserAsync();
+        await ConnectAsync(user, allowWrite: false, clientName: "Reader");
+        var editor = await ConnectAsync(user, allowWrite: true, clientName: "Editor");
+
+        var apps = await user.GetAsync("/api/oauth/apps").ReadAsync<List<ConnectedAppDto>>();
+
+        Assert.False(apps.Single(a => a.ClientName == "Reader").CanEdit);
+        Assert.True(apps.Single(a => a.ClientName == "Editor").CanEdit);
+        Assert.Equal("mcp:read mcp:write", editor.Scope);
+    }
+
+    [Fact]
+    public async Task Units_added_through_mcp_match_units_added_in_the_app()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+
+        var created = await mcp.CallOkAsync("create_army_list", new { name = "From photos", gameSystemKey = "wh40k", pointsLimit = 2000 });
+        var listId = created.GetProperty("id").GetGuid();
+        var added = await mcp.CallOkAsync("add_unit", new
+        {
+            listId,
+            name = "  Captain  ",
+            points = 80,
+            enhancements = new[] { new { name = "Relic", points = 20 } },
+            datasheet = new
+            {
+                stats = new[] { new { label = "M", value = "6\"" }, new { label = "T", value = " " }, new { label = "A very long label", value = "4" } },
+                weapons = new[] { new { name = "Master-crafted bolter", type = "Ranged", stats = new[] { new { label = "A", value = "2" } }, keywords = new[] { "Rapid Fire 1" } } },
+                abilities = new[] { new { name = "Rites of Battle", text = "Once per battle round." } },
+                keywords = new[] { "Infantry", "INFANTRY", "Character" },
+            },
+        });
+
+        Assert.Equal(100, added.GetProperty("list").GetProperty("total").GetInt32());
+        var unitId = added.GetProperty("unit").GetProperty("id").GetGuid();
+
+        var stored = Assert.Single((await user.GetListAsync(listId)).Entries);
+        Assert.Equal(unitId, stored.Id);
+        Assert.Equal("Captain", stored.Name);
+        Assert.Equal(100, stored.Cost);
+        var sheet = stored.Datasheet!;
+        Assert.Equal([("M", "6\""), ("A very long ", "4")], sheet.Stats!.Select(s => (s.Label, s.Value)));
+        Assert.Equal("Ranged", Assert.Single(sheet.Weapons!).Type);
+        Assert.Equal("Once per battle round.", Assert.Single(sheet.Abilities!).Text);
+        Assert.Equal(["Infantry", "Character"], sheet.Keywords);
+    }
+
+    [Fact]
+    public async Task Update_unit_changes_only_the_fields_given()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        var unitId = (await user.AddEntryAsync(list.Id, new EntryFieldsRequest(
+            "Squad", Points: 100, ModelCount: 5, Wargear: "Rifles", Notes: "Hold the line",
+            Datasheet: new DatasheetDto(Keywords: ["Infantry"])))).Entries[0].Id;
+
+        await mcp.CallOkAsync("update_unit", new { listId = list.Id, unitId, points = 180, modelCount = 10, notes = "" });
+
+        var unit = Assert.Single((await user.GetListAsync(list.Id)).Entries);
+        Assert.Equal("Squad", unit.Name);
+        Assert.Equal(180, unit.Points);
+        Assert.Equal(10, unit.ModelCount);
+        Assert.Equal("Rifles", unit.Wargear);
+        Assert.Null(unit.Notes);
+        Assert.Equal(["Infantry"], unit.Datasheet!.Keywords);
+    }
+
+    [Fact]
+    public async Task Edit_tools_cannot_touch_another_players_list()
+    {
+        var owner = await api.NewUserAsync();
+        var other = await api.NewUserAsync();
+        var list = await owner.CreateListAsync();
+        var unitId = (await owner.AddEntryAsync(list.Id, new EntryFieldsRequest("Squad", Points: 100))).Entries[0].Id;
+        var mcp = await ConnectAsync(other, allowWrite: true);
+
+        var add = await mcp.CallAsync("add_unit", new { listId = list.Id, name = "Intruder" });
+        var update = await mcp.CallAsync("update_unit", new { listId = list.Id, unitId, points = 1 });
+
+        Assert.True(add.IsError);
+        Assert.True(update.IsError);
+        var after = await owner.GetListAsync(list.Id);
+        Assert.Equal(100, Assert.Single(after.Entries).Points);
+        Assert.False(after.AiEdited);
+    }
+
+    [Fact]
+    public async Task A_list_changed_through_mcp_stays_marked_as_ai_edited()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        await user.AddEntryAsync(list.Id, new EntryFieldsRequest("Typed by hand"));
+        Assert.False((await user.GetListAsync(list.Id)).AiEdited);
+
+        await mcp.CallOkAsync("add_unit", new { listId = list.Id, name = "Typed by AI" });
+
+        // Later edits in the app don't clear it, and a copy keeps it.
+        await user.PutAsJsonAsync($"/api/lists/{list.Id}", new ListFieldsRequest("Renamed", "wh40k"))
+            .AssertStatusAsync(HttpStatusCode.OK);
+        Assert.True((await user.GetListAsync(list.Id)).AiEdited);
+        var copy = await user.PostAsync($"/api/lists/{list.Id}/duplicate", null).ReadAsync<ArmyListDto>(HttpStatusCode.Created);
+        Assert.True(copy.AiEdited);
+
+        Assert.All(await user.GetAsync("/api/lists").ReadAsync<List<ArmyListSummaryDto>>(), l => Assert.True(l.AiEdited));
+        var me = await user.GetAsync("/api/auth/me").ReadAsync<UserDto>();
+        var profile = await user.GetAsync($"/api/users/{me.Username}").ReadAsync<PublicProfileDto>();
+        Assert.All(profile.Lists, l => Assert.True(l.AiEdited));
+    }
+
+    [Fact]
+    public async Task Lists_created_or_updated_through_mcp_are_marked()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var handMade = await user.CreateListAsync();
+        var unitId = (await user.AddEntryAsync(handMade.Id, new EntryFieldsRequest("Squad"))).Entries[0].Id;
+
+        var created = await mcp.CallOkAsync("create_army_list", new { name = "By AI", gameSystemKey = "wh40k" });
+        await mcp.CallOkAsync("update_unit", new { listId = handMade.Id, unitId, points = 90 });
+
+        Assert.True(created.GetProperty("aiEdited").GetBoolean());
+        Assert.True((await user.GetListAsync(created.GetProperty("id").GetGuid())).AiEdited);
+        Assert.True((await user.GetListAsync(handMade.Id)).AiEdited);
+    }
+
+    [Fact]
+    public async Task Save_preset_shows_up_in_the_app()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+
+        await mcp.CallOkAsync("save_preset", new
+        {
+            gameSystemKey = "kill-team",
+            unitName = "Sergeant",
+            presetName = "Melee",
+            datasheet = new { stats = new[] { new { label = "APL", value = "3" } } },
+        });
+
+        var preset = Assert.Single(await user.GetAsync("/api/presets?system=kill-team").ReadAsync<List<LoadoutPresetDto>>());
+        Assert.Equal("Melee", preset.Name);
+        Assert.Equal("Sergeant", preset.UnitName);
+        Assert.Equal("3", Assert.Single(preset.Datasheet!.Stats!).Value);
+    }
+
+    [Fact]
+    public async Task The_admin_switch_turns_every_mcp_route_off_and_back_on()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        using var anonymous = api.CreateClient();
+
+        await SetMcpAsync(false);
+        try
+        {
+            Assert.False((await anonymous.GetAsync("/api/features").ReadAsync<SiteFeaturesDto>()).Mcp);
+            foreach (var path in new[] { "/.well-known/oauth-authorization-server", "/.well-known/oauth-protected-resource/mcp", "/oauth/authorize" })
+            {
+                await anonymous.GetAsync(path).AssertStatusAsync(HttpStatusCode.NotFound);
+            }
+            await anonymous.PostAsJsonAsync("/oauth/register", new { client_name = "X", redirect_uris = new[] { "https://x.example/cb" } })
+                .AssertStatusAsync(HttpStatusCode.NotFound);
+            await user.GetAsync("/api/oauth/apps").AssertStatusAsync(HttpStatusCode.NotFound);
+            await mcp.PostRawAsync().AssertStatusAsync(HttpStatusCode.NotFound);
+        }
+        finally
+        {
+            await SetMcpAsync(true);
+        }
+
+        // Turning it back on restores existing connections.
+        Assert.True((await anonymous.GetAsync("/api/features").ReadAsync<SiteFeaturesDto>()).Mcp);
+        Assert.Contains("add_unit", await mcp.ToolNamesAsync());
+    }
+
+    [Fact]
+    public async Task The_server_setting_overrides_the_admin_switch()
+    {
+        await using var locked = api.WithWebHostBuilder(b => b.UseSetting("Mcp:Enabled", "false"));
+        using var anonymous = locked.CreateClient();
+
+        Assert.False((await anonymous.GetAsync("/api/features").ReadAsync<SiteFeaturesDto>()).Mcp);
+        await anonymous.GetAsync("/.well-known/oauth-authorization-server").AssertStatusAsync(HttpStatusCode.NotFound);
+
+        // The admin still sees their own switch on, and that the server overrides it.
+        using var admin = locked.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = api.Admin.DefaultRequestHeaders.Authorization;
+        var settings = await admin.GetAsync("/api/admin/settings").ReadAsync<AdminSettingsDto>();
+        Assert.True(settings.McpEnabled);
+        Assert.False(settings.McpAllowedByServer);
+    }
+
+    [Fact]
+    public async Task Only_the_admin_can_turn_mcp_off()
+    {
+        var user = await api.NewUserAsync();
+
+        await user.PutAsJsonAsync("/api/admin/settings", new UpdateSettingsRequest(true, McpEnabled: false))
+            .AssertStatusAsync(HttpStatusCode.Forbidden);
+        Assert.True((await user.GetAsync("/api/features").ReadAsync<SiteFeaturesDto>()).Mcp);
+    }
+
+    private async Task SetMcpAsync(bool enabled)
+    {
+        var settings = await api.Admin.PutAsJsonAsync("/api/admin/settings", new UpdateSettingsRequest(true, enabled))
+            .ReadAsync<AdminSettingsDto>();
+        Assert.Equal(enabled, settings.McpEnabled);
+    }
+
+    // Registers a client and runs consent plus the PKCE code exchange, as an MCP client would.
+    private async Task<McpConnection> ConnectAsync(HttpClient user, bool allowWrite, string clientName = "Test client")
+    {
+        const string redirect = "https://client.example/callback";
+        var registered = await user.PostAsJsonAsync("/oauth/register", new { client_name = clientName, redirect_uris = new[] { redirect } })
+            .ReadAsync<JsonElement>(HttpStatusCode.Created);
+        var clientId = registered.GetProperty("client_id").GetString()!;
+
+        var verifier = Base64Url(RandomNumberGenerator.GetBytes(48));
+        var challenge = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
+        var consent = await user.PostAsJsonAsync("/api/oauth/consent",
+                new ConsentRequest(clientId, redirect, challenge, "state", Approve: true, AllowWrite: allowWrite))
+            .ReadAsync<ConsentResultDto>();
+        var code = new Uri(consent.RedirectUrl).Query.TrimStart('?').Split('&')
+            .Select(p => p.Split('=', 2)).Single(p => p[0] == "code")[1];
+
+        var token = await user.PostAsync("/oauth/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "authorization_code",
+            ["code"] = Uri.UnescapeDataString(code),
+            ["client_id"] = clientId,
+            ["redirect_uri"] = redirect,
+            ["code_verifier"] = verifier,
+        })).ReadAsync<JsonElement>();
+
+        var client = api.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.GetProperty("access_token").GetString());
+        return new McpConnection(client, token.GetProperty("scope").GetString()!);
+    }
+
+    private static string Base64Url(byte[] bytes) =>
+        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private sealed record ToolCall(bool IsError, string Text);
+
+    private sealed class McpConnection(HttpClient client, string scope)
+    {
+        private int _id;
+
+        public string Scope { get; } = scope;
+
+        public async Task<List<string>> ToolNamesAsync()
+        {
+            var result = await RpcAsync("tools/list", new { });
+            return [.. result.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()!)];
+        }
+
+        public async Task<ToolCall> CallAsync(string name, object arguments)
+        {
+            var result = await RpcAsync("tools/call", new { name, arguments });
+            var isError = result.TryGetProperty("isError", out var e) && e.GetBoolean();
+            return new ToolCall(isError, result.GetProperty("content")[0].GetProperty("text").GetString()!);
+        }
+
+        public async Task<JsonElement> CallOkAsync(string name, object arguments)
+        {
+            var call = await CallAsync(name, arguments);
+            Assert.False(call.IsError, call.Text);
+            return JsonDocument.Parse(call.Text).RootElement;
+        }
+
+        // A tools/list call, returning the raw response.
+        public Task<HttpResponseMessage> PostRawAsync() => SendAsync("tools/list", new { });
+
+        // Stateless Streamable HTTP: one POST per request, answered as JSON or one SSE event.
+        private async Task<JsonElement> RpcAsync(string method, object parameters)
+        {
+            var response = await SendAsync(method, parameters);
+            await response.AssertStatusAsync(HttpStatusCode.OK);
+
+            var body = (await response.Content.ReadAsStringAsync()).Trim();
+            var json = body.StartsWith('{')
+                ? body
+                : body.Split('\n').Where(l => l.StartsWith("data:")).Select(l => l[5..]).Last();
+            var message = JsonDocument.Parse(json).RootElement;
+            if (message.TryGetProperty("error", out var error))
+            {
+                Assert.Fail($"{method} failed: {error}");
+            }
+            return message.GetProperty("result");
+        }
+
+        private Task<HttpResponseMessage> SendAsync(string method, object parameters)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+            {
+                Content = JsonContent.Create(new { jsonrpc = "2.0", id = ++_id, method, @params = parameters }),
+            };
+            request.Headers.Accept.ParseAdd("application/json");
+            request.Headers.Accept.ParseAdd("text/event-stream");
+            return client.SendAsync(request);
+        }
+    }
+}

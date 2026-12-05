@@ -164,16 +164,16 @@ public sealed class BattleLibraryTools
             total == 0 ? 0 : Math.Round(wins * 100.0 / total, 1));
     }
 
-    private static ClaimsPrincipal Principal(RequestContext<CallToolRequestParams> context) =>
+    internal static ClaimsPrincipal Principal(RequestContext<CallToolRequestParams> context) =>
         context.User ?? throw new McpException("Not signed in.");
 
     private static Guid UserId(RequestContext<CallToolRequestParams> context) =>
         Guid.TryParse(Principal(context).FindFirstValue("sub"), out var id) ? id : throw new McpException("Not signed in.");
 
-    private static string Unwrap(IResult result) => Serialize(Value(result));
+    internal static string Unwrap(IResult result) => Serialize(Value(result));
 
     // Turns an endpoint result into its payload, or a tool error for 4xx/5xx.
-    private static object? Value(IResult result)
+    internal static object? Value(IResult result)
     {
         var status = (result as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status200OK;
         var value = (result as IValueHttpResult)?.Value;
@@ -191,5 +191,5 @@ public sealed class BattleLibraryTools
         });
     }
 
-    private static string Serialize(object? value) => JsonSerializer.Serialize(value, Json);
+    internal static string Serialize(object? value) => JsonSerializer.Serialize(value, Json);
 }

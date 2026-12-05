@@ -37,6 +37,8 @@ export interface ArmyListSummary {
   total: number
   entryCount: number
   featured: boolean
+  // Changed at some point by an AI assistant; never cleared.
+  aiEdited: boolean
   updatedAt: string
 }
 
@@ -50,6 +52,7 @@ export interface ArmyList {
   notes: string | null
   total: number
   featured: boolean
+  aiEdited: boolean
   forces: ListForce[]
   updatedAt: string
   entries: ListEntry[]

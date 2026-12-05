@@ -14,13 +14,16 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private readonly PostgreSqlContainer _db = new PostgreSqlBuilder("postgres:17").Build();
     private int _clients;
 
+    // The first account, which is the instance admin.
+    public HttpClient Admin { get; private set; } = null!;
+
     public async ValueTask InitializeAsync()
     {
         await _db.StartAsync();
 
         // The first account becomes admin; it opens sign-ups for the rest.
-        var admin = await NewUserAsync();
-        var open = await admin.PutAsJsonAsync("/api/admin/settings", new UpdateSettingsRequest(true));
+        Admin = await NewUserAsync();
+        var open = await Admin.PutAsJsonAsync("/api/admin/settings", new UpdateSettingsRequest(true));
         open.EnsureSuccessStatusCode();
     }
 

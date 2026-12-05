@@ -46,6 +46,7 @@ export interface PublicList {
   total: number
   entryCount: number
   featured: boolean
+  aiEdited: boolean
   updatedAt: string
 }
 

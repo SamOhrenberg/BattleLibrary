@@ -1,0 +1,132 @@
+using System.ComponentModel;
+using BattleLibrary.Api.Lists;
+using BattleLibrary.Infrastructure.Persistence;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+using static BattleLibrary.Api.Mcp.BattleLibraryTools;
+
+namespace BattleLibrary.Api.Mcp;
+
+// List-editing tools for connections the player allowed to edit. Each wraps an
+// endpoint handler, so ownership and clipping match the app; none deletes.
+[McpServerToolType]
+public sealed class BattleLibraryEditTools
+{
+    private const string DatasheetHelp =
+        "The unit's datasheet, copied as printed. stats: {label, value} pairs labelled with the game system's unit stat " +
+        "columns. weapons: each has a name, a type naming one of the system's weapon types (such as Ranged or Melee), " +
+        "stats labelled with that type's columns, and keywords. abilities: a name and the full text. keywords and " +
+        "factionKeywords: lists of words. Blank entries are dropped.";
+
+    private const string EnhancementHelp =
+        "Enhancements (or whatever the game system calls them), each a name with optional points that add to the unit's cost.";
+
+    [McpServerTool(Name = "create_army_list", Title = "Create an army list", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Creates an empty army list for the player and returns it with its id. Call list_game_systems first to choose the game system key.")]
+    public static async Task<string> CreateArmyList(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list's name.")] string name,
+        [Description("A game system key from list_game_systems, such as wh40k or kill-team. Unknown keys become other.")] string gameSystemKey,
+        [Description("Faction, as the player writes it.")] string? factionName = null,
+        [Description("Detachment (or the system's label for it).")] string? detachment = null,
+        [Description("Points limit, if the list has one.")] int? pointsLimit = null,
+        [Description("Notes for the whole list.")] string? notes = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        return Unwrap(await ListEndpoints.CreateList(
+            new ListFieldsRequest(name, gameSystemKey, factionName, detachment, pointsLimit, notes), Principal(context), db, ct));
+    }
+
+    [McpServerTool(Name = "add_unit", Title = "Add a unit to a list", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
+    [Description("Adds one unit to one of the player's army lists and returns it with the list's new total. Before typing a unit from a datasheet image, call get_army_list for the list's game system and list_game_systems for that system's stat columns, weapon types and labels. Call once per unit.")]
+    public static async Task<string> AddUnit(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id, from list_army_lists or create_army_list.")] Guid listId,
+        [Description("Unit name.")] string name,
+        [Description("The unit's points.")] int? points = null,
+        [Description("Number of models.")] int? modelCount = null,
+        [Description("Wargear the unit takes, one item per line.")] string? wargear = null,
+        [Description(EnhancementHelp)] IReadOnlyList<EnhancementDto>? enhancements = null,
+        [Description("Notes on the unit.")] string? notes = null,
+        [Description("A section id from get_army_list; omitted puts the unit in the first section.")] Guid? sectionId = null,
+        [Description(DatasheetHelp)] DatasheetDto? datasheet = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        var list = ListOf(await ListEndpoints.AddEntry(
+            listId,
+            new EntryFieldsRequest(name, points, modelCount, wargear, enhancements, notes, sectionId, datasheet),
+            Principal(context), db, ct));
+        return UnitResult(list, list.Entries.MaxBy(e => e.SortOrder)!);
+    }
+
+    [McpServerTool(Name = "update_unit", Title = "Update a unit", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Changes a unit in one of the player's army lists. Only the fields given change; the rest keep their values. A text field given as an empty string is cleared. Enhancements and datasheet, when given, replace the current ones whole.")]
+    public static async Task<string> UpdateUnit(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The unit id, from get_army_list.")] Guid unitId,
+        [Description("Unit name.")] string? name = null,
+        [Description("The unit's points.")] int? points = null,
+        [Description("Number of models.")] int? modelCount = null,
+        [Description("Wargear the unit takes, one item per line.")] string? wargear = null,
+        [Description(EnhancementHelp)] IReadOnlyList<EnhancementDto>? enhancements = null,
+        [Description("Notes on the unit.")] string? notes = null,
+        [Description("Move the unit to this section id.")] Guid? sectionId = null,
+        [Description(DatasheetHelp)] DatasheetDto? datasheet = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        var principal = Principal(context);
+        var current = ListOf(await ListEndpoints.GetList(listId, principal, db, ct));
+        var unit = current.Entries.FirstOrDefault(e => e.Id == unitId) ?? throw new McpException("Not found, or not visible to you.");
+
+        var list = ListOf(await ListEndpoints.UpdateEntry(
+            listId, unitId,
+            new EntryFieldsRequest(
+                name ?? unit.Name, points ?? unit.Points, modelCount ?? unit.ModelCount, wargear ?? unit.Wargear,
+                enhancements ?? unit.Enhancements, notes ?? unit.Notes, sectionId, datasheet ?? unit.Datasheet),
+            principal, db, ct));
+        return UnitResult(list, list.Entries.First(e => e.Id == unitId));
+    }
+
+    [McpServerTool(Name = "save_preset", Title = "Save a unit preset", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Saves a unit as a preset, so the player can drop it into any of their lists for the same game system from the app. Saving the same preset name for the same unit and system overwrites it.")]
+    public static async Task<string> SavePreset(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("A game system key from list_game_systems.")] string gameSystemKey,
+        [Description("Unit name.")] string unitName,
+        [Description("Preset name, such as a loadout. Omitted uses the unit name.")] string? presetName = null,
+        [Description("The unit's points.")] int? points = null,
+        [Description("Number of models.")] int? modelCount = null,
+        [Description("Wargear the unit takes, one item per line.")] string? wargear = null,
+        [Description(EnhancementHelp)] IReadOnlyList<EnhancementDto>? enhancements = null,
+        [Description("Notes on the unit.")] string? notes = null,
+        [Description(DatasheetHelp)] DatasheetDto? datasheet = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        return Unwrap(await ListEndpoints.CreatePreset(
+            new PresetFieldsRequest(gameSystemKey, presetName, unitName, points, modelCount, wargear, enhancements, notes, datasheet),
+            Principal(context), db, ct));
+    }
+
+    private static void RequireEdit(RequestContext<CallToolRequestParams> context)
+    {
+        if (!McpSetup.CanEdit(context.User))
+        {
+            throw new McpException(
+                "This connection can only read. To let it edit, disconnect it under Profile > Connected apps, then connect again and allow editing.");
+        }
+    }
+
+    private static ArmyListDto ListOf(IResult result) => (ArmyListDto)Value(result)!;
+
+    private static string UnitResult(ArmyListDto list, ListEntryDto unit) => Serialize(new
+    {
+        Unit = unit,
+        List = new { list.Id, list.Name, list.Total, list.PointsLimit, Units = list.Entries.Count },
+    });
+}
