@@ -193,3 +193,5 @@ using (var scope = app.Services.CreateScope())
 
 app.Run();
 
+// Exposes the entry point to the integration tests.
+public partial class Program;
