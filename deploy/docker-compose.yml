@@ -6,6 +6,14 @@ services:
   app:
     image: ghcr.io/samohrenberg/battlelibrary:${BATTLE_LIBRARY_VERSION:-latest}
     restart: unless-stopped
+    # Runs locked down: all data lives in PostgreSQL.
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=64m,mode=1777
     depends_on:
       db:
         condition: service_healthy
@@ -18,21 +26,33 @@ services:
       OAuth__PublicUrl: "${PUBLIC_URL:-}"
       OAuth__FrontendUrl: "${PUBLIC_URL:-}"
       Axiom__Token: "${AXIOM_TOKEN:-}"
+    networks:
+      - default
+      - internal
 
   db:
     image: postgres:17
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     environment:
       POSTGRES_USER: battlelibrary
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
       POSTGRES_DB: battlelibrary
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U battlelibrary -d battlelibrary"]
       interval: 5s
       timeout: 5s
       retries: 20
+
+networks:
+  # The database's only network: no route in or out.
+  internal:
+    internal: true
 
 volumes:
   pgdata:

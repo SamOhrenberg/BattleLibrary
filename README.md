@@ -94,6 +94,10 @@ account created becomes the admin; registration is invite-only after that,
 and the admin panel on the Profile page can open it or create invites. The
 same panel edits game systems.
 
+See the [self-hosting guide](docs/self-hosting.md) for reverse proxy setup
+(Nginx Proxy Manager, Caddy, nginx), backups and restores, upgrades, and
+optional settings.
+
 **Updating:** `docker compose pull && docker compose up -d`. `latest` follows
 `main`; set `BATTLE_LIBRARY_VERSION` to a release such as `1.2.0` to pin one.
 
