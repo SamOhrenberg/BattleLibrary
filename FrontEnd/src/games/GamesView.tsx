@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../lib/api'
-import { GAME_SYSTEMS, systemName } from '../lib/gameSystems'
+import { CUSTOM_SIZE, defaultBattleSize, getSystem, useGameSystems } from '../lib/gameSystems'
 import { getLists, type ArmyListSummary } from '../lib/lists'
 import { getFriends, searchUsers, type Friend } from '../lib/social'
 import {
@@ -107,7 +107,7 @@ function SessionList({
   if (sessions.length === 0) {
     return (
       <div className="empty-note">
-        <p>No live games yet. Start one and invite up to three players, or wait for an invite to appear here.</p>
+        <p>No live games yet. Start one and invite friends or add guests you play for on this device, or wait for an invite to appear here.</p>
         <button type="button" className="btn btn-primary" onClick={onNew}>New game</button>
       </div>
     )
@@ -132,25 +132,24 @@ function SessionList({
   )
 }
 
-// Named battle sizes the API accepts for live games, with their points caps.
-const BATTLE_SIZES = [
-  { name: 'Incursion', cap: 1000 },
-  { name: 'Strike Force', cap: 2000 },
-  { name: 'Onslaught', cap: 3000 },
-] as const
-
 function CreateSessionForm({ onCreated, onCancel }: { onCreated: (id: string) => void; onCancel: () => void }) {
   const [name, setName] = useState('')
-  const [systemKey, setSystemKey] = useState<string>(GAME_SYSTEMS[0].key)
-  const [battleSize, setBattleSize] = useState('Strike Force')
+  const systems = useGameSystems()
+  const [systemKey, setSystemKey] = useState<string>(systems[0]?.key ?? 'other')
+  const system = systems.find((s) => s.key === systemKey) ?? getSystem(systemKey)
+  const [battleSize, setBattleSize] = useState(() => defaultBattleSize(system))
   const [limit, setLimit] = useState('2000')
   const [startingCp, setStartingCp] = useState('0')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  // Kill Team is played without points or CP.
-  const pointless = systemKey === 'kill-team'
-  const custom = battleSize === 'Custom'
+  const pointless = !system.usesPoints
+  const custom = !system.battleSizes.some((s) => s.name === battleSize)
+
+  function pickSystem(key: string) {
+    setSystemKey(key)
+    setBattleSize(defaultBattleSize(getSystem(key)))
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -188,22 +187,22 @@ function CreateSessionForm({ onCreated, onCancel }: { onCreated: (id: string) =>
       </label>
       <label>
         Game system
-        <select value={systemKey} onChange={(e) => setSystemKey(e.target.value)}>
-          {GAME_SYSTEMS.map((s) => (
+        <select value={systemKey} onChange={(e) => pickSystem(e.target.value)}>
+          {systems.map((s) => (
             <option key={s.key} value={s.key}>{s.name}</option>
           ))}
         </select>
       </label>
-      {!pointless && (
+      {!pointless && system.battleSizes.length > 0 && (
         <label>
           Battle size
-          <select value={battleSize} onChange={(e) => setBattleSize(e.target.value)}>
-            {BATTLE_SIZES.map((s) => (
+          <select value={custom ? CUSTOM_SIZE : battleSize} onChange={(e) => setBattleSize(e.target.value)}>
+            {system.battleSizes.map((s) => (
               <option key={s.name} value={s.name}>
-                {s.name} · {s.cap} pts
+                {s.name} · {s.points} pts
               </option>
             ))}
-            <option value="Custom">Custom</option>
+            <option value={CUSTOM_SIZE}>Custom</option>
           </select>
         </label>
       )}
@@ -236,6 +235,7 @@ type EnrichedGame = Game & { systemName: string; sizeLabel: string }
 const UNSIZED = 'Unsized'
 
 function HistoryTab() {
+  const systems = useGameSystems()
   const [games, setGames] = useState<Game[] | null>(null)
   const [lists, setLists] = useState<ArmyListSummary[]>([])
   const [view, setView] = useState<'index' | 'form'>('index')
@@ -261,14 +261,14 @@ function HistoryTab() {
   const listsById = useMemo(() => new Map(lists.map((l) => [l.id, l])), [lists])
 
   const enriched = useMemo<EnrichedGame[]>(() => {
-    const nameOf = (key: string) => (key ? systemName(key) : 'Unspecified')
+    const nameOf = (key: string) => (key ? (systems.find((s) => s.key === key)?.name ?? key) : 'Unspecified')
     const sizeOf = (g: Game): string => {
       const list = g.playerListId ? listsById.get(g.playerListId) : undefined
       if (list?.pointsLimit) return `${list.pointsLimit} pts`
       return UNSIZED
     }
     return (games ?? []).map((g) => ({ ...g, systemName: nameOf(g.gameSystemKey), sizeLabel: sizeOf(g) }))
-  }, [games, listsById])
+  }, [games, listsById, systems])
 
   const systemOptions = useMemo(() => {
     const seen = new Map<string, string>()
@@ -735,6 +735,7 @@ function GameForm({
   onSaved: () => void
   onCancel: () => void
 }) {
+  const systems = useGameSystems()
   const [playedOn, setPlayedOn] = useState(initial?.playedOn ?? today())
   const [result, setResult] = useState<GameResult>(initial?.result ?? 'Win')
   const [opponentName, setOpponentName] = useState(initial?.opponentName ?? '')
@@ -871,7 +872,7 @@ function GameForm({
           Game system (optional)
           <select value={gameSystemKey} onChange={(e) => pickSystem(e.target.value)}>
             <option value="">Unspecified</option>
-            {GAME_SYSTEMS.map((s) => (
+            {systems.map((s) => (
               <option key={s.key} value={s.key}>
                 {s.name}
               </option>

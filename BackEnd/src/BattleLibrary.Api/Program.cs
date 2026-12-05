@@ -156,15 +156,9 @@ app.MapGet("/api/health/db", async (BattleLibraryDbContext db, CancellationToken
         : Results.Problem("Cannot reach the database.", statusCode: StatusCodes.Status503ServiceUnavailable);
 }).DisableRateLimiting();
 
-// Sample endpoint the frontend renders to prove the round-trip.
-app.MapGet("/api/game-systems", () => Results.Ok(new[]
-{
-    new GameSystemSummary(GameSystems.Warhammer40k, "Warhammer 40,000"),
-    new GameSystemSummary(GameSystems.KillTeam, "Kill Team"),
-    new GameSystemSummary(GameSystems.Other, "Other"),
-}));
 app.MapAuthEndpoints();
 app.MapAdminEndpoints();
+app.MapGameSystemEndpoints();
 app.MapListEndpoints();
 app.MapPresetEndpoints();
 app.MapSocialEndpoints();
@@ -199,4 +193,3 @@ using (var scope = app.Services.CreateScope())
 
 app.Run();
 
-internal record GameSystemSummary(string Id, string Name);

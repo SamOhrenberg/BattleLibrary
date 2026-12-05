@@ -1,5 +1,6 @@
 using BattleLibrary.Domain.Accounts;
 using BattleLibrary.Domain.Common;
+using BattleLibrary.Domain.Lists;
 
 namespace BattleLibrary.Domain.Games;
 
@@ -10,8 +11,13 @@ public class GameParticipant : Entity
     public Guid GameSessionId { get; set; }
     public GameSession GameSession { get; set; } = null!;
 
-    public Guid UserId { get; set; }
-    public User User { get; set; } = null!;
+    // Null for a guest: a named player with no account, driven by the host.
+    public Guid? UserId { get; set; }
+    public User? User { get; set; }
+    public string? GuestName { get; set; }
+
+    public bool IsGuest => UserId is null;
+    public string DisplayName => User?.Username ?? GuestName ?? "Guest";
 
     public ParticipantStatus Status { get; set; } = ParticipantStatus.Invited;
     public int Seat { get; set; }
@@ -43,6 +49,7 @@ public class GameUnit
     public string? EnhancementName { get; set; }
     public int Points { get; set; }
     public List<string> Wargear { get; set; } = [];
+    public Datasheet? Datasheet { get; set; }
 }
 
 // One player's scoring and CP for a single battle round.
@@ -67,6 +74,8 @@ public class GameAction
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public int RoundNumber { get; set; }
+    // The phase the game was in when logged; null for round-only games.
+    public string? Phase { get; set; }
     public GameActionKind Kind { get; set; }
     public string Name { get; set; } = string.Empty;
     public int? CpCost { get; set; }

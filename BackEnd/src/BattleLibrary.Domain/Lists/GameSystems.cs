@@ -1,15 +1,37 @@
+using System.Text;
+
 namespace BattleLibrary.Domain.Lists;
 
-// The fixed set of game systems a list or game can be tagged with.
+// Keys of the seeded game systems, and key rules. The systems themselves are
+// GameSystem rows an admin can edit; Other is the fallback for unknown keys.
 public static class GameSystems
 {
     public const string Warhammer40k = "wh40k";
     public const string KillTeam = "kill-team";
     public const string Other = "other";
 
-    public static readonly IReadOnlyList<string> Keys = [Warhammer40k, KillTeam, Other];
+    public const int DefaultRounds = 5;
 
-    // Returns the key if known, else Other.
-    public static string Normalize(string? key) =>
-        Keys.FirstOrDefault(k => string.Equals(k, key?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Other;
+    // A lowercase, dash-separated key built from a display name.
+    public static string Slug(string name)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in name.Trim().ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(c))
+            {
+                sb.Append(c);
+            }
+            else if (sb.Length > 0 && sb[^1] != '-')
+            {
+                sb.Append('-');
+            }
+        }
+        var slug = sb.ToString().Trim('-');
+        if (slug.Length > 40)
+        {
+            slug = slug[..40].TrimEnd('-');
+        }
+        return slug.Length == 0 ? "system" : slug;
+    }
 }

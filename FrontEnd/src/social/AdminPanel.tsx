@@ -10,6 +10,7 @@ import {
   type Invite,
 } from '../lib/admin'
 import { useAuth } from '../auth/AuthContext'
+import { GameSystemsAdmin } from './GameSystemsAdmin'
 
 // Site administration, shown on the Profile page for admins only: toggle open
 // sign-ups and manage invites (email-bound or shareable links).
@@ -189,6 +190,8 @@ export function AdminPanel() {
           ))
         )}
       </div>
+
+      <GameSystemsAdmin />
     </div>
   )
 }

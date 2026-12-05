@@ -116,6 +116,7 @@
 
 .people-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -561,4 +562,115 @@
   min-width: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.82rem;
+}
+
+/* Game systems editor. */
+.admin-systems {
+  display: grid;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.gs-form {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  background: var(--surface, var(--bg));
+}
+
+.gs-form label {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.gs-form input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 16px;
+}
+
+.gs-group {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.gs-group legend {
+  padding: 0 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.gs-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+}
+
+.gs-name {
+  grid-template-columns: minmax(0, 1fr) 72px;
+}
+
+.gs-weapon {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+/* Columns get a full row under the type name. */
+.gs-weapon > input:nth-child(2) {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+
+.gs-weapon + .gs-weapon {
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.gs-form .gs-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  color: var(--fg);
+  font-size: 0.85rem;
+}
+
+.gs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.gs-actions .btn-danger {
+  margin-left: auto;
+  color: var(--crit, #b8443a);
+  border-color: var(--crit, #b8443a);
+}
+
+.gs-size {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 80px 36px;
+  gap: 6px;
+  align-items: center;
 }

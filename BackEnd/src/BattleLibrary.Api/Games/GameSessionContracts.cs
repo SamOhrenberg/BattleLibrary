@@ -1,3 +1,5 @@
+using BattleLibrary.Api.Lists;
+
 namespace BattleLibrary.Api.Games;
 
 // ---- Requests ----
@@ -8,7 +10,15 @@ public sealed record InviteRequest(string Username);
 
 public sealed record RespondRequest(bool Accept);
 
-public sealed record SetListRequest(Guid? ListId);
+public sealed record AddGuestRequest(string Name, string? FactionName = null);
+
+// A unit typed in during setup or play, for players without a list or reinforcements.
+public sealed record AddUnitRequest(string Name, int? Models, int? Points, Guid? ParticipantId = null);
+
+public sealed record SetFactionRequest(string? FactionName, Guid? ParticipantId = null);
+
+// ParticipantId targets a guest seat the host drives; omitted means the caller's own seat.
+public sealed record SetListRequest(Guid? ListId, Guid? ParticipantId = null);
 
 public sealed record UpdateUnitRequest(int? StartingModels, int? CurrentModels, bool? Destroyed);
 
@@ -17,9 +27,11 @@ public sealed record SecondaryInput(string Name, int Score);
 public sealed record RoundScoreRequest(
     int PrimaryScore,
     int CpGained,
-    IReadOnlyList<SecondaryInput>? Secondaries);
+    IReadOnlyList<SecondaryInput>? Secondaries,
+    Guid? ParticipantId = null);
 
-public sealed record LogActionRequest(int? RoundNumber, string Kind, string Name, int? CpCost, string? Note);
+public sealed record LogActionRequest(
+    int? RoundNumber, string Kind, string Name, int? CpCost, string? Note, Guid? ParticipantId = null);
 
 // ---- DTOs ----
 
@@ -45,7 +57,8 @@ public sealed record UnitDto(
     bool IsWarlord,
     string? EnhancementName,
     int Points,
-    IReadOnlyList<string> Wargear);
+    IReadOnlyList<string> Wargear,
+    DatasheetDto? Datasheet);
 
 public sealed record SecondaryDto(string Name, int Score);
 
@@ -58,17 +71,21 @@ public sealed record RoundDto(
     int SecondaryTotal,
     int RoundTotal);
 
-public sealed record ActionDto(Guid Id, int RoundNumber, string Kind, string Name, int? CpCost, string? Note);
+public sealed record StepRequest(bool Forward);
+
+public sealed record ActionDto(Guid Id, int RoundNumber, string? Phase, string Kind, string Name, int? CpCost, string? Note);
 
 public sealed record ParticipantDto(
     Guid Id,
-    Guid UserId,
+    Guid? UserId,
     string Username,
     string Status,
     int Seat,
     Guid? ArmyListId,
     string? FactionName,
     bool IsMe,
+    bool IsGuest,
+    bool CanEdit,
     int TotalScore,
     int CurrentCp,
     int UnitsTotal,
@@ -89,6 +106,12 @@ public sealed record SessionDto(
     // The standard battle-round count this game runs to. The host advances up to
     // this cap and can finish earlier to end the game short.
     int MaxRounds,
+    // Phases of a round for this system (empty = round-only), and the current
+    // position: whose turn (null when the round is not split into player turns) and phase.
+    IReadOnlyList<string> Phases,
+    bool PerPlayerTurns,
+    int CurrentPhase,
+    Guid? TurnParticipantId,
     Guid CreatedByUserId,
     bool IsHost,
     int MaxParticipants,

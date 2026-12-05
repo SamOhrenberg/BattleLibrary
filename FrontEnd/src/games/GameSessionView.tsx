@@ -2,11 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from '../lib/api'
 import { getLists, getList, type ArmyListSummary, type ArmyList } from '../lib/lists'
 import { PlayView } from '../lists/PlayView'
+import { DatasheetView } from '../lists/DatasheetView'
 import { getFriends, searchUsers, type Friend, type UserSearchResult } from '../lib/social'
 import { joinSessionGroup, leaveSessionGroup, onSessionUpdated } from '../lib/gameHub'
-import { systemName } from '../lib/gameSystems'
+import { systemName, useGameSystems } from '../lib/gameSystems'
 import { useToast } from '../ui/Toast'
 import {
+  addGuest,
+  addSessionUnit,
+  removeSessionUnit,
+  setSessionFaction,
   advanceSession,
   deleteSessionAction,
   finishSession,
@@ -19,6 +24,7 @@ import {
   setSessionList,
   setSessionRound,
   startSession,
+  stepSession,
   updateSessionUnit,
   type ActionKind,
   type GameSession,
@@ -40,6 +46,7 @@ export function GameSessionView({ sessionId, onExit }: { sessionId: string; onEx
     }
   }
 
+  useGameSystems()
   const reload = useCallback(async () => {
     try {
       setSession(await getSession(sessionId))
@@ -146,16 +153,12 @@ function SetupView({
 }) {
   const [lists, setLists] = useState<ArmyListSummary[]>([])
   const accepted = session.participants.filter((p) => p.status === 'Accepted')
+  const guests = accepted.filter((p) => p.isGuest && p.canEdit)
   const acceptedCount = accepted.length
   const invitedCount = session.participants.filter((p) => p.status === 'Invited').length
-  // Mirrors the server's start checks so a disabled Start explains itself.
-  const noList = accepted.find((p) => !p.armyListId)
-  const notReady =
-    acceptedCount < 2
-      ? 'Needs at least two players who have accepted.'
-      : noList
-        ? `Waiting for ${noList.username} to choose a list.`
-        : null
+  // Mirrors the server's start check so a disabled Start explains itself. Lists
+  // are optional: a side without one adds units as it plays.
+  const notReady = acceptedCount < 2 ? 'Needs at least two players who have accepted.' : null
 
   useEffect(() => {
     if (me && me.status === 'Accepted') getLists().then(setLists).catch(() => {})
@@ -172,7 +175,7 @@ function SetupView({
         <div className="session-main">
       <div>
         <h3 className="section-title">
-          Players ({acceptedCount} joined{invitedCount > 0 ? ` · ${invitedCount} invited` : ''} · max {session.maxParticipants})
+          Players ({acceptedCount} joined{invitedCount > 0 ? ` · ${invitedCount} invited` : ''})
         </h3>
         <ul className="people-list">
           {session.participants
@@ -188,16 +191,13 @@ function SetupView({
                       {p.isMe ? ' (you)' : ''}
                     </span>
                     <span className="person-sub">
-                      {p.status === 'Invited'
-                        ? 'awaiting reply'
-                        : !p.armyListId
-                          ? 'no list yet'
-                          : `${p.factionName ? `${p.factionName} · ` : ''}list ready`}
+                      {p.isGuest ? 'guest · ' : ''}
+                      {p.status === 'Invited' ? 'awaiting reply' : armySummary(p)}
                     </span>
                   </span>
                 </span>
-                <span className={`status-pill s-${p.status.toLowerCase()}${p.status === 'Accepted' && p.armyListId ? ' s-ready' : ''}`}>
-                  {p.status === 'Invited' ? 'Invited' : p.armyListId ? 'Ready' : 'Joined'}
+                <span className={`status-pill s-${p.status.toLowerCase()}${p.status === 'Accepted' && hasArmy(p) ? ' s-ready' : ''}`}>
+                  {p.status === 'Invited' ? 'Invited' : hasArmy(p) ? 'Ready' : 'Joined'}
                 </span>
                 {session.isHost && !p.isMe && (
                   <button
@@ -206,7 +206,11 @@ function SetupView({
                     aria-label={p.status === 'Invited' ? `Revoke invite for ${p.username}` : `Remove ${p.username}`}
                     onClick={() => {
                       const ok = window.confirm(
-                        p.status === 'Invited' ? `Revoke the invite for ${p.username}?` : `Remove ${p.username} from this game?`,
+                        p.status === 'Invited'
+                          ? `Revoke the invite for ${p.username}?`
+                          : p.isGuest
+                            ? `Remove guest ${p.username}?`
+                            : `Remove ${p.username} from this game?`,
                       )
                       if (ok) void act(() => removeParticipant(session.id, p.id))
                     }}
@@ -230,56 +234,17 @@ function SetupView({
       )}
 
       {me?.status === 'Accepted' && (
-        <div>
-          <h3 className="section-title">Your army</h3>
-          <label className="create-form">
-            <select
-              value={me.armyListId ?? ''}
-              onChange={(e) => act(() => setSessionList(session.id, e.target.value || null))}
-            >
-              <option value="">Choose a list…</option>
-              {usableLists.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}{l.factionName ? ` · ${l.factionName}` : ''}{l.total > 0 ? ` (${l.total} pts)` : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          {usableLists.length === 0 && (
-            <p className="empty-note">
-              No lists yet. Write one up in the Lists tab first.
-            </p>
-          )}
-          {me.units.length > 0 && (
-            <>
-              <p className="empty-note left">Models default to your list. You can bring fewer, not more.</p>
-              <ul className="unit-list">
-                {me.units.map((u) => (
-                  <li className="unit-row" key={u.id}>
-                    <span className="unit-link">{u.name}</span>
-                    {u.maxModels === 1 ? (
-                      <span className="step-fixed">1 model</span>
-                    ) : (
-                      <Stepper
-                        value={u.startingModels}
-                        min={1}
-                        max={u.maxModels > 0 ? u.maxModels : undefined}
-                        onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { startingModels: v }))}
-                        suffix={u.maxModels > 1 ? `/ ${u.maxModels}` : u.startingModels === 1 ? 'model' : 'models'}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </div>
+        <ArmyPicker session={session} seat={me} lists={usableLists} act={act} />
       )}
+      {guests.map((g) => (
+        <ArmyPicker key={g.id} session={session} seat={g} lists={usableLists} act={act} />
+      ))}
 
         </div>
 
         {session.isHost && (
           <aside className="session-aside">
+            <GuestAdder session={session} onUpdated={onUpdated} />
             <InvitePicker session={session} onUpdated={onUpdated} />
           </aside>
         )}
@@ -305,6 +270,151 @@ function SetupView({
           {session.isHost ? 'Cancel game' : 'Leave'}
         </button>
       </div>
+    </div>
+  )
+}
+
+const hasArmy = (p: SessionParticipant) => p.armyListId != null || p.units.length > 0
+
+function armySummary(p: SessionParticipant): string {
+  const faction = p.factionName ? `${p.factionName} · ` : ''
+  if (p.armyListId) return `${faction}list ready`
+  if (p.units.length > 0) return `${faction}${p.units.length} unit${p.units.length === 1 ? '' : 's'}, no list`
+  return `${faction}no list: adds units in play`
+}
+
+// List choice and starting models for one seat: your own, or a guest's when hosting.
+// A guest brings one of the host's lists. Without a list, units are typed in.
+function ArmyPicker({
+  session,
+  seat,
+  lists,
+  act,
+}: {
+  session: GameSession
+  seat: SessionParticipant
+  lists: ArmyListSummary[]
+  act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
+}) {
+  const target = seat.isMe ? undefined : seat.id
+  return (
+    <div>
+      <h3 className="section-title">{seat.isMe ? 'Your army' : `${seat.username}'s army`}</h3>
+      <label className="create-form">
+        <select
+          aria-label={seat.isMe ? 'Your army list' : `${seat.username}'s army list`}
+          value={seat.armyListId ?? ''}
+          onChange={(e) => act(() => setSessionList(session.id, e.target.value || null, target))}
+        >
+          <option value="">No list: add units as you play</option>
+          {lists.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.name}{l.factionName ? ` · ${l.factionName}` : ''}{l.total > 0 ? ` (${l.total} pts)` : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {!seat.armyListId && (
+        <FactionField
+          key={seat.factionName ?? ''}
+          initial={seat.factionName ?? ''}
+          label={seat.isMe ? 'Your faction' : `${seat.username}'s faction`}
+          onSave={(v) => act(() => setSessionFaction(session.id, v || null, target))}
+        />
+      )}
+      {seat.units.length > 0 && (
+        <>
+          {seat.armyListId && <p className="empty-note left">Models default to the list. You can bring fewer, not more.</p>}
+          <ul className="unit-list">
+            {seat.units.map((u) => (
+              <li className="unit-row" key={u.id}>
+                <span className="unit-link">{u.name}</span>
+                {u.maxModels === 1 ? (
+                  <span className="step-fixed">1 model</span>
+                ) : (
+                  <Stepper
+                    value={u.startingModels}
+                    min={1}
+                    max={u.maxModels > 0 ? u.maxModels : undefined}
+                    onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { startingModels: v }))}
+                    suffix={u.maxModels > 1 ? `/ ${u.maxModels}` : u.startingModels === 1 ? 'model' : 'models'}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Remove ${u.name}`}
+                  onClick={() => act(() => removeSessionUnit(session.id, u.id))}
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <AddUnitForm onAdd={(unit) => act(() => addSessionUnit(session.id, { ...unit, participantId: target }))} />
+    </div>
+  )
+}
+
+// Seats a player with no account, for games run on one device.
+function GuestAdder({ session, onUpdated }: { session: GameSession; onUpdated: (s: GameSession) => void }) {
+  const toast = useToast()
+  const [name, setName] = useState('')
+  const [guestError, setGuestError] = useState<string | null>(null)
+  const [sending, setSending] = useState(false)
+
+  async function add() {
+    const n = name.trim()
+    if (!n) return
+    setGuestError(null)
+    setSending(true)
+    try {
+      onUpdated(await addGuest(session.id, n))
+      setName('')
+      toast.push(`Added ${n}`, 'success')
+    } catch (err) {
+      setGuestError(err instanceof ApiError ? err.message : 'Could not add the guest.')
+    } finally {
+      setSending(false)
+    }
+  }
+
+  return (
+    <div>
+      <h3 className="section-title">Add a guest</h3>
+      <form
+        className="invite-row"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void add()
+        }}
+      >
+        <input
+          className="search-box"
+          placeholder="Name"
+          aria-label="Guest name"
+          aria-invalid={!!guestError}
+          aria-describedby={guestError ? 'guest-error' : undefined}
+          value={name}
+          maxLength={60}
+          onChange={(e) => {
+            setName(e.target.value)
+            setGuestError(null)
+          }}
+          autoComplete="off"
+          enterKeyHint="done"
+        />
+        <button className="btn" type="submit" disabled={sending || !name.trim()}>
+          {sending ? 'Adding…' : 'Add'}
+        </button>
+      </form>
+      {guestError ? (
+        <p className="field-error" id="guest-error" role="alert">{guestError}</p>
+      ) : (
+        <p className="field-hint">No account needed. You fill in their side of the game.</p>
+      )}
     </div>
   )
 }
@@ -478,20 +588,37 @@ function ActiveView({
     setRound(session.currentRound)
   }, [session.currentRound])
 
-  const opponents = session.participants.filter((p) => !p.isMe && p.status === 'Accepted')
+  // Seats this device can fill in: your own, plus every guest when hosting.
+  const controlled = session.participants
+    .filter((p) => p.status === 'Accepted' && p.canEdit)
+    .sort((a, b) => Number(b.isMe) - Number(a.isMe) || a.seat - b.seat)
+  const turnId = session.turnParticipantId
+  const canFill = (id: string | null) => id != null && controlled.some((p) => p.id === id)
+  const [seatId, setSeatId] = useState(canFill(turnId) ? turnId! : me.id)
+  // When the turn passes to a player this device fills in, follow it.
+  const [followedTurn, setFollowedTurn] = useState(turnId)
+  if (followedTurn !== turnId) {
+    setFollowedTurn(turnId)
+    if (canFill(turnId)) setSeatId(turnId!)
+  }
+  const seat = controlled.find((p) => p.id === seatId) ?? me
+  const target = seat.isMe ? undefined : seat.id
+
+  const opponents = session.participants.filter((p) => p.id !== seat.id && p.status === 'Accepted')
 
   function payload(n: number) {
-    const r = me.rounds.find((x) => x.roundNumber === n)
+    const r = seat.rounds.find((x) => x.roundNumber === n)
     return {
       primaryScore: r?.primaryScore ?? 0,
       cpGained: r?.cpGained ?? 0,
       secondaries: (r?.secondaries ?? []).map((s) => ({ name: s.name, score: s.score })),
     }
   }
-  const commit = (n: number, next: ReturnType<typeof payload>) => act(() => setSessionRound(session.id, n, next))
+  const commit = (n: number, next: ReturnType<typeof payload>) =>
+    act(() => setSessionRound(session.id, n, { ...next, participantId: target }))
 
   const current = payload(round)
-  const myRound = me.rounds.find((r) => r.roundNumber === round)
+  const myRound = seat.rounds.find((r) => r.roundNumber === round)
 
   return (
     <div className="session-body">
@@ -515,12 +642,31 @@ function ActiveView({
         )}
       </div>
 
+      {session.phases.length > 0 && <PhaseBar session={session} act={act} />}
+
       <Scoreboard session={session} />
 
       <div className="session-layout">
         <div className="session-main">
+      {controlled.length > 1 && (
+        <div className="seat-switcher" role="tablist" aria-label="Player to fill in">
+          {controlled.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              role="tab"
+              aria-selected={p.id === seat.id}
+              className={`seat-chip ${p.id === seat.id ? 'active' : ''}`}
+              onClick={() => setSeatId(p.id)}
+            >
+              {p.isMe ? 'You' : p.username}
+              <span className="seat-score">{p.totalScore}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="my-panel">
-        <h3 className="section-title">Your round {round}</h3>
+        <h3 className="section-title">{seat.isMe ? `Your round ${round}` : `${seat.username} · round ${round}`}</h3>
 
         <div className="score-grid">
           <div className="score-cell">
@@ -541,7 +687,7 @@ function ActiveView({
 
         <div className="sub-head">
           <span className="cell-label">Secondaries</span>
-          <span className="round-total">Round total: {myRound?.roundTotal ?? 0} · Running CP: {me.currentCp}</span>
+          <span className="round-total">Round total: {myRound?.roundTotal ?? 0} · Running CP: {seat.currentCp}</span>
         </div>
         <ul className="secondary-list">
           {current.secondaries.map((s, idx) => (
@@ -561,9 +707,9 @@ function ActiveView({
         </ul>
         <AddSecondary onAdd={(name) => commit(round, { ...current, secondaries: [...current.secondaries, { name, score: 0 }] })} />
 
-        <UnitTracker session={session} me={me} act={act} />
+        <UnitTracker key={`units-${seat.id}`} session={session} me={seat} act={act} />
 
-        <ActionPanel session={session} me={me} act={act} setError={setError} />
+        <ActionPanel key={`actions-${seat.id}`} session={session} me={seat} act={act} setError={setError} />
       </div>
         </div>
 
@@ -582,6 +728,64 @@ function ActiveView({
       <div className="create-actions">
         <button className="btn" onClick={() => act(() => leaveSession(session.id).then(() => undefined))}>Leave game</button>
       </div>
+    </div>
+  )
+}
+
+// Where the round is: whose turn, which phase. The host steps through it; at the
+// round's last phase the forward button starts the next round.
+function PhaseBar({
+  session,
+  act,
+}: {
+  session: GameSession
+  act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
+}) {
+  const order = session.participants.filter((p) => p.status === 'Accepted').sort((a, b) => a.seat - b.seat)
+  const turnIndex = order.findIndex((p) => p.id === session.turnParticipantId)
+  const turnPlayer = turnIndex >= 0 ? order[turnIndex] : null
+  const lastPhase = session.currentPhase >= session.phases.length - 1
+  const lastTurn = !session.perPlayerTurns || turnIndex >= order.length - 1
+  const isFirst = session.currentPhase === 0 && (!session.perPlayerTurns || turnIndex <= 0)
+  const isLast = lastPhase && lastTurn
+  const finalRound = session.currentRound >= session.maxRounds
+  const phase = session.phases[session.currentPhase] ?? session.phases[0]
+
+  return (
+    <div className="phase-bar">
+      <div className="phase-now" aria-live="polite">
+        {turnPlayer && <span className="phase-turn">{turnPlayer.isMe ? 'Your turn' : `${turnPlayer.username}'s turn`}</span>}
+        <span className="phase-name">{phase} phase</span>
+      </div>
+      <ol className="phase-steps">
+        {session.phases.map((p, i) => (
+          <li
+            key={p}
+            className={i === session.currentPhase ? 'active' : i < session.currentPhase ? 'done' : ''}
+            aria-current={i === session.currentPhase ? 'step' : undefined}
+          >
+            {p}
+          </li>
+        ))}
+      </ol>
+      {session.isHost && (
+        <div className="phase-nav">
+          <button className="btn-sm" disabled={isFirst} onClick={() => act(() => stepSession(session.id, false))}>
+            Back
+          </button>
+          {!isLast ? (
+            <button className="btn-sm primary" onClick={() => act(() => stepSession(session.id, true))}>
+              {lastPhase && session.perPlayerTurns ? 'Next player' : 'Next phase'}
+            </button>
+          ) : finalRound ? (
+            <span className="hint final-round-note">End of the final round</span>
+          ) : (
+            <button className="btn-sm primary" onClick={() => act(() => advanceSession(session.id))}>
+              Next round
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -611,19 +815,39 @@ function UnitTracker({
   me: SessionParticipant
   act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
 }) {
-  if (me.units.length === 0) return null
+  // Edit mode swaps the play controls for remove buttons, to fix typed-in mistakes.
+  const [editing, setEditing] = useState(false)
+  // Units whose datasheet is expanded.
+  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set())
+  const toggle = (id: string) =>
+    setOpenIds((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const target = me.isMe ? undefined : me.id
   return (
     <>
-      <div className="sub-head"><span className="cell-label">Your units</span></div>
+      <div className="sub-head">
+        <span className="cell-label">{me.isMe ? 'Your units' : `${me.username}'s units`}</span>
+        {me.units.length > 0 && (
+          <button type="button" className="btn-sm ghost" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
+            {editing ? 'Done' : 'Edit'}
+          </button>
+        )}
+      </div>
       <div className="unit-group">
+          {me.units.length === 0 && <p className="empty-note left">No units yet. Add them as they hit the table.</p>}
           <ul className="unit-list">
-            {me.units.map((u) => (
-              <li className={`unit-row ${u.destroyed ? 'dead' : ''}`} key={u.id}>
-                <div className="unit-main">
+            {me.units.map((u) => {
+              const open = u.datasheet !== null && openIds.has(u.id)
+              const summary = (
+                <>
                   <span className="unit-top">
                     <span className="unit-name">{u.name}</span>
                     {u.isWarlord && <span className="u-warlord" title="Warlord">★</span>}
                     {u.points > 0 && <span className="u-pts">{u.points}</span>}
+                    {u.datasheet && <span className="u-sheet" aria-hidden="true">{open ? '▴' : '▾'}</span>}
                   </span>
                   {(u.enhancementName || u.wargear.length > 0) && (
                     <span className="unit-sub">
@@ -631,25 +855,50 @@ function UnitTracker({
                       {u.wargear.length > 0 && <span className="u-wargear">{u.wargear.join(', ')}</span>}
                     </span>
                   )}
-                </div>
-                <div className="unit-controls">
-                  <Stepper
-                    value={u.currentModels}
-                    min={0}
-                    max={u.startingModels}
-                    suffix={`/ ${u.startingModels}`}
-                    onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { currentModels: v }))}
-                  />
-                  <button
-                    className={`btn-sm ${u.destroyed ? 'danger' : 'ghost'}`}
-                    onClick={() => act(() => updateSessionUnit(session.id, u.id, { destroyed: !u.destroyed }))}
-                  >
-                    {u.destroyed ? 'Dead' : 'Kill'}
+                </>
+              )
+              return (
+              <li className={`unit-row${u.destroyed ? ' dead' : ''}${open ? ' open' : ''}`} key={u.id}>
+                {u.datasheet ? (
+                  <button type="button" className="unit-main" aria-expanded={open} onClick={() => toggle(u.id)}>
+                    {summary}
                   </button>
-                </div>
+                ) : (
+                  <div className="unit-main">{summary}</div>
+                )}
+                {editing ? (
+                  <button
+                    type="button"
+                    className="btn-sm danger"
+                    onClick={() => {
+                      if (window.confirm(`Remove ${u.name} from the game?`)) void act(() => removeSessionUnit(session.id, u.id))
+                    }}
+                  >
+                    Remove
+                  </button>
+                ) : (
+                  <div className="unit-controls">
+                    <Stepper
+                      value={u.currentModels}
+                      min={0}
+                      max={u.startingModels}
+                      suffix={`/ ${u.startingModels}`}
+                      onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { currentModels: v }))}
+                    />
+                    <button
+                      className={`btn-sm ${u.destroyed ? 'danger' : 'ghost'}`}
+                      onClick={() => act(() => updateSessionUnit(session.id, u.id, { destroyed: !u.destroyed }))}
+                    >
+                      {u.destroyed ? 'Dead' : 'Kill'}
+                    </button>
+                  </div>
+                )}
+                {open && u.datasheet && <DatasheetView sheet={u.datasheet} systemKey={session.gameSystemKey} />}
               </li>
-            ))}
+              )
+            })}
           </ul>
+          <AddUnitForm onAdd={(unit) => act(() => addSessionUnit(session.id, { ...unit, participantId: target }))} />
       </div>
     </>
   )
@@ -681,6 +930,7 @@ function ActionPanel({
         name: n,
         cpCost: Number.isNaN(cpCost as number) ? null : cpCost,
         note: null,
+        participantId: me.isMe ? undefined : me.id,
       }),
     ).then(() => {
       setName('')
@@ -699,7 +949,9 @@ function ActionPanel({
               <span className={`kind-tag ${a.kind.toLowerCase()}`}>{a.kind === 'Stratagem' ? 'STR' : 'ABL'}</span>
               <span className="action-main">
                 <span className="unit-name">{a.name}</span>
-                <span className="person-sub">R{a.roundNumber}{a.cpCost != null ? ` · ${a.cpCost} CP` : ''}</span>
+                <span className="person-sub">
+                  R{a.roundNumber}{a.phase ? ` · ${a.phase}` : ''}{a.cpCost != null ? ` · ${a.cpCost} CP` : ''}
+                </span>
               </span>
               <button className="icon-btn" aria-label="Remove" onClick={() => act(() => deleteSessionAction(session.id, a.id))}>×</button>
             </li>
@@ -784,7 +1036,11 @@ function FinishedView({ session }: { session: GameSession }) {
         </div>
       )}
 
-      <p className="empty-note">This game has been recorded in each player's history.</p>
+      <p className="empty-note">
+        {players.some((p) => p.isGuest)
+          ? "This game has been recorded in each registered player's history."
+          : "This game has been recorded in each player's history."}
+      </p>
     </div>
   )
 }
@@ -812,6 +1068,59 @@ function Stepper({
       <span className="step-value">{value}{suffix ? ` ${suffix}` : ''}</span>
       <button className="step-btn" aria-label="Increase" onClick={inc} disabled={max != null && value >= max}>+</button>
     </span>
+  )
+}
+
+// Saves on blur or Enter, only when the value changed.
+function FactionField({ initial, label, onSave }: { initial: string; label: string; onSave: (value: string) => void }) {
+  const [value, setValue] = useState(initial)
+  const save = () => {
+    if (value.trim() !== initial.trim()) onSave(value.trim())
+  }
+  return (
+    <input
+      className="search-box faction-input"
+      placeholder="Faction (optional)"
+      aria-label={label}
+      value={value}
+      maxLength={200}
+      onChange={(e) => setValue(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+      }}
+      enterKeyHint="done"
+    />
+  )
+}
+
+// A unit typed in at the table: name, models, and optional points.
+function AddUnitForm({ onAdd }: { onAdd: (unit: { name: string; models: number | null; points: number | null }) => Promise<boolean> }) {
+  const [name, setName] = useState('')
+  const [models, setModels] = useState('')
+  const [points, setPoints] = useState('')
+  const toNum = (s: string) => (s.trim() === '' ? null : Number(s))
+  return (
+    <form
+      className="action-inputs add-unit"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const n = name.trim()
+        if (!n) return
+        void onAdd({ name: n, models: toNum(models), points: toNum(points) }).then((ok) => {
+          if (ok) {
+            setName('')
+            setModels('')
+            setPoints('')
+          }
+        })
+      }}
+    >
+      <input className="search-box" placeholder="Unit name" aria-label="Unit name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+      <input className="cp-input" inputMode="numeric" placeholder="Size" aria-label="Models" value={models} onChange={(e) => setModels(e.target.value.replace(/[^0-9]/g, ''))} />
+      <input className="cp-input" inputMode="numeric" placeholder="Pts" aria-label="Points" value={points} onChange={(e) => setPoints(e.target.value.replace(/[^0-9]/g, ''))} />
+      <button className="btn-sm primary" type="submit" disabled={!name.trim()}>Add</button>
+    </form>
   )
 }
 

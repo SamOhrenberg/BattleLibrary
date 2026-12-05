@@ -8,8 +8,9 @@
 
 An open-source companion app for tabletop wargames: write army lists tied to
 your account, add friends, track games (including live, round-by-round
-multiplayer sessions), and keep a public or private profile. Lists can be
-tagged **Warhammer 40,000**, **Kill Team**, or **Other**.
+multiplayer sessions), and keep a public or private profile. Every list
+belongs to a game system: **Warhammer 40,000**, **Kill Team**, and **Other**
+come built in, and the instance admin can edit them or add more.
 
 It is self-hosted: run it on your own server with Docker Compose (see
 [Self-hosting](#self-hosting)).
@@ -23,17 +24,25 @@ It is self-hosted: run it on your own server with Docker Compose (see
 ## Features
 
 - **Freeform lists:** like a paper list. Each unit has a name plus optional
-  models, points, wargear, enhancement, and notes. Nothing is required and
-  nothing is checked against game rules; points simply add up to a running
-  total.
+  models, points, wargear, enhancements (each with its own points), and notes.
+  Nothing is required and nothing is checked against game rules; points simply
+  add up to a running total.
+- **Typed datasheets:** a unit can also carry its datasheet as you type it:
+  stat line, weapons with their stats and abilities, abilities with full text,
+  and keywords. Save a unit as a preset to type it once and reuse it.
+- **Game systems:** the admin defines each system's unit stat line, weapon
+  types and their columns, battle sizes, round phases and count, and field
+  names (for example, Kill Team says "Operative" instead of "Unit"). The unit
+  editor and live games follow the list's system.
 - **List extras:** named sections (for allies or anything else), a warlord
   marker, attaching one unit to another, reusable unit presets, a printable
   play view, and plain-text export.
 - **Friends and profiles:** username search, friend requests, public or private
   profiles.
-- **Game tracking:** log a finished game, or run a live session for up to four
-  players with real-time scoring, CP, and kills, then review your history and
-  win rate.
+- **Game tracking:** log a finished game, or run a live session with
+  real-time scoring, CP, kills, and phase-by-phase rounds, then review your
+  history and win rate. Invite friends, or add guests and run the whole game
+  from one device. Lists are optional: units can be typed in as play happens.
 - **AI assistant access (MCP):** connect Claude or another MCP client to read
   your lists, games, and stats. Read-only, approved by you over
   OAuth, and revocable from your profile.
@@ -82,7 +91,8 @@ docker compose up -d
 
 The app is at `http://<host>:8080` (change `HTTP_PORT` to move it). The first
 account created becomes the admin; registration is invite-only after that,
-and the admin panel on the Profile page can open it or create invites.
+and the admin panel on the Profile page can open it or create invites. The
+same panel edits game systems.
 
 **Updating:** `docker compose pull && docker compose up -d`. `latest` follows
 `main`; set `BATTLE_LIBRARY_VERSION` to a release such as `1.2.0` to pin one.
@@ -241,8 +251,9 @@ ownership and profile-visibility rules as the app.
 ## Game content
 
 The app contains no Games Workshop rules or army data, and does not fetch any.
-Everything in a list is typed in by its owner, and nothing is validated
-against game rules.
+Everything in a list, datasheets included, is typed in by its owner, and
+nothing is validated against game rules. Game systems hold only layout:
+column names, weapon types, battle sizes, phase names, and labels.
 
 Earlier versions read army data at runtime from the community
 [`BSData`](https://github.com/BSData) repositories. That source has been shut

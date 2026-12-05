@@ -2,6 +2,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { ArmyList, EntryFields, ListEntry } from '../lib/lists'
 import type { UnitPreset } from '../lib/presets'
+import { useGameSystem } from '../lib/gameSystems'
+import { DatasheetEditor } from './DatasheetEditor'
+import { enhancementsFromDraft, sheetDraftFrom, sheetFromDraft, type SheetDraft } from './sheetDraft'
 
 // Values the form edits, as typed. Numbers stay strings until submit.
 interface Draft {
@@ -9,7 +12,6 @@ interface Draft {
   models: string
   points: string
   wargear: string
-  enhancement: string
   notes: string
   forceId: string
   attachTo: string
@@ -50,7 +52,6 @@ function draftFrom(entry: ListEntry | undefined, forceId: string): Draft {
     models: toText(entry?.modelCount),
     points: toText(entry?.points),
     wargear: entry?.wargear ?? '',
-    enhancement: entry?.enhancement ?? '',
     notes: entry?.notes ?? '',
     forceId: entry?.forceId ?? forceId,
     attachTo: entry?.attachedToEntryId ?? '',
@@ -71,7 +72,11 @@ export function UnitForm({
   onDelete,
   onClose,
 }: Props) {
+  const system = useGameSystem(list.gameSystemKey)
   const [draft, setDraft] = useState<Draft>(() => draftFrom(entry, defaultForceId))
+  const [sheet, setSheet] = useState<SheetDraft>(() => sheetDraftFrom(entry?.datasheet, entry?.enhancements ?? [], system))
+  // Bumped when the sheet is replaced wholesale, so its sections reopen to match.
+  const [sheetKey, setSheetKey] = useState(0)
   const [presetName, setPresetName] = useState<string | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const editing = entry !== undefined
@@ -90,9 +95,10 @@ export function UnitForm({
       points: toNumber(draft.points),
       modelCount: toNumber(draft.models),
       wargear: draft.wargear,
-      enhancement: draft.enhancement,
+      enhancements: enhancementsFromDraft(sheet),
       notes: draft.notes,
       forceId: draft.forceId || null,
+      datasheet: sheetFromDraft(sheet),
     }
   }
 
@@ -103,15 +109,18 @@ export function UnitForm({
       models: toText(p.modelCount),
       points: toText(p.points),
       wargear: p.wargear ?? '',
-      enhancement: p.enhancement ?? '',
       notes: p.notes ?? '',
     }))
+    setSheet(sheetDraftFrom(p.datasheet, p.enhancements, system))
+    setSheetKey((k) => k + 1)
   }
 
   async function submit(addAnother: boolean) {
     const ok = await onSubmit({ fields: fields(), warlord: draft.warlord, attachTo: draft.attachTo || null }, addAnother)
     if (ok && addAnother) {
       setDraft(draftFrom(undefined, draft.forceId))
+      setSheet(sheetDraftFrom(null, [], system))
+      setSheetKey((k) => k + 1)
       nameRef.current?.focus()
     }
   }
@@ -139,7 +148,9 @@ export function UnitForm({
             ×
           </button>
           <div className="modal-head">
-            <h3>{editing ? 'Edit unit' : 'Add unit'}</h3>
+            <h3>
+              {editing ? 'Edit' : 'Add'} {system.unitLabel.toLowerCase()}
+            </h3>
           </div>
         </div>
 
@@ -200,10 +211,6 @@ export function UnitForm({
             />
           </label>
           <label className="uf-wide">
-            Enhancement
-            <input value={draft.enhancement} maxLength={200} onChange={(e) => set('enhancement', e.target.value)} />
-          </label>
-          <label className="uf-wide">
             Notes
             <textarea rows={2} value={draft.notes} maxLength={2000} onChange={(e) => set('notes', e.target.value)} />
           </label>
@@ -237,6 +244,8 @@ export function UnitForm({
             Warlord
           </label>
         </div>
+
+        <DatasheetEditor key={sheetKey} system={system} draft={sheet} onChange={setSheet} />
 
         <div className="uf-preset-save">
           {presetName === null ? (

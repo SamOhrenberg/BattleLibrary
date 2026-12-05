@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BattleLibrary.Api.Lists;
 using BattleLibrary.Domain.Accounts;
 using BattleLibrary.Domain.Games;
 using BattleLibrary.Domain.Lists;
@@ -10,28 +11,14 @@ namespace BattleLibrary.Api.Games;
 
 public static class GameSessionEndpoints
 {
-    private const int MaxParticipants = 4;
+    // A sanity cap only; the host decides how many players a game has.
+    private const int MaxParticipants = 50;
+    private const int MaxGuestName = 60;
     private const int MaxUnits = 100;
+    private const int MaxUnitName = 100;
+    private const int MaxModels = 999;
+    private const int MaxFaction = 200;
 
-    // The standard number of battle rounds a game runs to, used as a cap the
-    // host advances up to. Kill Team runs 4; 40k (and anything else) runs 5.
-    // The host can always Finish before reaching the cap to end a game early.
-    private const int KillTeamRounds = 4;
-    private const int DefaultRounds = 5;
-
-    private static int StandardRounds(string gameSystemKey) =>
-        gameSystemKey.Contains("kill-team", StringComparison.OrdinalIgnoreCase)
-            ? KillTeamRounds
-            : DefaultRounds;
-
-    // Battle sizes and their points caps (40k 11e). A named size sets the cap
-    // authoritatively; a null size means a custom or point-less game.
-    private static readonly IReadOnlyDictionary<string, int> BattleSizeCaps = new Dictionary<string, int>
-    {
-        ["Incursion"] = 1000,
-        ["Strike Force"] = 2000,
-        ["Onslaught"] = 3000,
-    };
 
     public static RouteGroupBuilder MapGameSessionEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -41,16 +28,21 @@ public static class GameSessionEndpoints
         group.MapPost("", Create);
         group.MapGet("/{id:guid}", Get);
         group.MapPost("/{id:guid}/invite", Invite);
+        group.MapPost("/{id:guid}/guests", AddGuest);
         group.MapPost("/{id:guid}/respond", Respond);
         group.MapPost("/{id:guid}/list", SetList);
         group.MapPost("/{id:guid}/leave", Leave);
         group.MapDelete("/{id:guid}/participants/{participantId:guid}", RemoveParticipant);
         group.MapPost("/{id:guid}/start", Start);
         group.MapPost("/{id:guid}/advance", Advance);
+        group.MapPost("/{id:guid}/step", Step);
         group.MapPut("/{id:guid}/rounds/{round:int}", SetRound);
         group.MapPut("/{id:guid}/units/{unitId:guid}", UpdateUnit);
         group.MapPost("/{id:guid}/actions", LogAction);
         group.MapDelete("/{id:guid}/actions/{actionId:guid}", DeleteAction);
+        group.MapPost("/{id:guid}/units", AddUnit);
+        group.MapDelete("/{id:guid}/units/{unitId:guid}", RemoveUnit);
+        group.MapPut("/{id:guid}/faction", SetFaction);
         group.MapPost("/{id:guid}/finish", Finish);
 
         return group;
@@ -98,24 +90,35 @@ public static class GameSessionEndpoints
             return Problem("pointsLimit", "Points limit cannot be negative.");
         }
 
-        // A named battle size sets the points cap; a custom game keeps the raw
-        // limit. An unknown size name is rejected.
-        var battleSize = string.IsNullOrWhiteSpace(request.BattleSize) ? null : request.BattleSize.Trim();
-        if (battleSize is not null && !BattleSizeCaps.ContainsKey(battleSize))
+        var system = string.IsNullOrWhiteSpace(request.GameSystemKey)
+            ? null
+            : await GameSystemEndpoints.Resolve(db, request.GameSystemKey, ct);
+
+        // One of the system's battle sizes sets the points cap; a custom game
+        // keeps the raw limit, and a system without points has neither.
+        var sizeName = string.IsNullOrWhiteSpace(request.BattleSize) ? null : request.BattleSize.Trim();
+        var size = sizeName is null
+            ? null
+            : system?.BattleSizes.FirstOrDefault(b => string.Equals(b.Name, sizeName, StringComparison.OrdinalIgnoreCase));
+        if (sizeName is not null && (size is null || system?.UsesPoints == false))
         {
             return Problem("battleSize", "Unknown battle size.");
         }
-        var pointsLimit = battleSize is not null ? BattleSizeCaps[battleSize] : request.PointsLimit;
+        var usesPoints = system?.UsesPoints ?? true;
+        var pointsLimit = !usesPoints ? null : size?.Points ?? request.PointsLimit;
 
         var session = new GameSession
         {
             CreatedByUserId = me,
             Name = string.IsNullOrWhiteSpace(name) ? null : name,
-            GameSystemKey = string.IsNullOrWhiteSpace(request.GameSystemKey) ? string.Empty : GameSystems.Normalize(request.GameSystemKey),
-            BattleSize = battleSize,
+            BattleSize = size?.Name,
             PointsLimit = pointsLimit,
             StartingCp = Math.Max(0, request.StartingCp ?? 0),
         };
+        if (system is not null)
+        {
+            session.UseSystem(system);
+        }
         session.Participants.Add(new GameParticipant
         {
             GameSessionId = session.Id,
@@ -162,8 +165,7 @@ public static class GameSessionEndpoints
         {
             return Problem("status", "Players can only be invited while the game is being set up.");
         }
-        var active = session.Participants.Count(p => p.Status is ParticipantStatus.Invited or ParticipantStatus.Accepted);
-        if (active >= MaxParticipants)
+        if (IsFull(session))
         {
             return Problem("participants", $"A game holds at most {MaxParticipants} players.");
         }
@@ -191,15 +193,62 @@ public static class GameSessionEndpoints
         }
         else
         {
-            var seat = session.Participants.Count == 0 ? 0 : session.Participants.Max(p => p.Seat) + 1;
             session.Participants.Add(new GameParticipant
             {
                 GameSessionId = session.Id,
                 UserId = target.Id,
                 Status = ParticipantStatus.Invited,
-                Seat = seat,
+                Seat = NextSeat(session),
             });
         }
+        await db.SaveChangesAsync(ct);
+        var full = await LoadTracked(db, id, ct);
+        await Broadcast(hub, full!, ct);
+        return Results.Ok(ToDto(full!, me));
+    }
+
+    // Host-only, during setup: seats a named player with no account. Guests join
+    // already accepted and the host fills in their list and play state.
+    private static async Task<IResult> AddGuest(
+        Guid id, AddGuestRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        if (session is null || session.CreatedByUserId != me)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status != GameSessionStatus.Setup)
+        {
+            return Problem("status", "Guests can only be added while the game is being set up.");
+        }
+        if (IsFull(session))
+        {
+            return Problem("participants", $"A game holds at most {MaxParticipants} players.");
+        }
+        var name = request.Name?.Trim() ?? string.Empty;
+        if (name.Length is < 1 or > MaxGuestName)
+        {
+            return Problem("name", $"A guest name (1-{MaxGuestName} characters) is required.");
+        }
+        if (session.Participants.Any(p => IsSeated(p)
+            && string.Equals(p.DisplayName, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            return Results.Conflict(new { error = "A player with that name is already in the game." });
+        }
+
+        session.Participants.Add(new GameParticipant
+        {
+            GameSessionId = session.Id,
+            GuestName = name,
+            FactionName = Clip(request.FactionName, MaxFaction),
+            Status = ParticipantStatus.Accepted,
+            Seat = NextSeat(session),
+        });
         await db.SaveChangesAsync(ct);
         var full = await LoadTracked(db, id, ct);
         await Broadcast(hub, full!, ct);
@@ -239,7 +288,7 @@ public static class GameSessionEndpoints
             return Results.Unauthorized();
         }
         var session = await LoadTracked(db, id, ct);
-        var mine = session?.Participants.FirstOrDefault(p => p.UserId == me);
+        var mine = session is null ? null : Seat(session, me, request.ParticipantId);
         if (session is null || mine is null)
         {
             return Results.NotFound();
@@ -261,6 +310,7 @@ public static class GameSessionEndpoints
         }
         else
         {
+            // Always the caller's own list, including when filling in a guest's seat.
             var list = await db.ArmyLists
                 .Include(l => l.Entries)
                 .FirstOrDefaultAsync(l => l.Id == listId && l.UserId == me, ct);
@@ -281,10 +331,11 @@ public static class GameSessionEndpoints
                     StartingModels = models,
                     CurrentModels = models,
                     IsWarlord = e.IsWarlord,
-                    EnhancementName = e.Enhancement,
-                    Points = e.Points ?? 0,
+                    EnhancementName = e.Enhancements.Count == 0 ? null : string.Join(", ", e.Enhancements.Select(x => x.Name)),
+                    Points = e.Cost,
                     Wargear = [.. (e.Wargear ?? string.Empty)
                         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
+                    Datasheet = e.Datasheet?.Copy(),
                 });
             }
             mine.ArmyListId = list.Id;
@@ -292,7 +343,7 @@ public static class GameSessionEndpoints
             mine.Units = units;
             if (session.GameSystemKey.Length == 0 && list.GameSystemKey != GameSystems.Other)
             {
-                session.GameSystemKey = list.GameSystemKey;
+                session.UseSystem(await db.GameSystems.FirstOrDefaultAsync(s => s.Key == list.GameSystemKey, ct));
             }
         }
         await db.SaveChangesAsync(ct);
@@ -355,7 +406,15 @@ public static class GameSessionEndpoints
             return Problem("participant", "The host can't remove themselves. Cancel the game instead.");
         }
 
-        target.Status = ParticipantStatus.Left;
+        // A guest seat has no account to keep a record for, so it is dropped outright.
+        if (target.IsGuest)
+        {
+            db.GameParticipants.Remove(target);
+        }
+        else
+        {
+            target.Status = ParticipantStatus.Left;
+        }
         await db.SaveChangesAsync(ct);
         var full = await LoadTracked(db, id, ct);
         await Broadcast(hub, full!, ct);
@@ -385,14 +444,17 @@ public static class GameSessionEndpoints
             return Problem("participants", "At least two players must accept before starting.");
         }
 
-        // Every player needs an army list before the game can begin.
-        if (players.FirstOrDefault(p => p.ArmyListId is null) is { } missing)
+        // Picks up any edits to the system made while the game was being set up.
+        if (session.GameSystemKey.Length > 0)
         {
-            return Problem("lists", $"{missing.User.Username} has not chosen an army list yet.");
+            session.UseSystem(await GameSystemEndpoints.Resolve(db, session.GameSystemKey, ct));
         }
 
+        // Lists are optional: a player without one adds units as they play.
         session.Status = GameSessionStatus.Active;
         session.CurrentRound = 1;
+        session.CurrentTurn = 0;
+        session.CurrentPhase = 0;
         session.StartedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
@@ -417,12 +479,52 @@ public static class GameSessionEndpoints
         }
         // The round cap is the system's standard length; past it the host must
         // Finish rather than advance. (Ending early is always done via Finish.)
-        var cap = StandardRounds(session.GameSystemKey);
+        var cap = session.MaxRounds;
         if (session.CurrentRound >= cap)
         {
             return Problem("round", $"This game runs to {cap} rounds. Finish the game to end it.");
         }
         session.CurrentRound += 1;
+        session.CurrentTurn = 0;
+        session.CurrentPhase = 0;
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Host-only: moves one phase forward or back within the current round. Moving
+    // past the round's last phase is done with Advance.
+    private static async Task<IResult> Step(
+        Guid id, StepRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        if (session is null || session.CreatedByUserId != me)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status != GameSessionStatus.Active)
+        {
+            return Problem("status", "The game is not in progress.");
+        }
+        var structure = GamePhases.For(session);
+        if (structure.Phases.Count == 0)
+        {
+            return Problem("phase", "This game is tracked by round only.");
+        }
+        var at = new PhasePosition(session.CurrentTurn, session.CurrentPhase);
+        if (GamePhases.Step(structure, TurnOrder(session).Count, at, request.Forward) is not { } next)
+        {
+            return Problem("phase", request.Forward
+                ? "That was the last phase of the round. Start the next round instead."
+                : "This is the first phase of the round.");
+        }
+        session.CurrentTurn = next.Turn;
+        session.CurrentPhase = next.Phase;
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -437,7 +539,7 @@ public static class GameSessionEndpoints
             return Results.Unauthorized();
         }
         var session = await LoadTracked(db, id, ct);
-        var mine = session?.Participants.FirstOrDefault(p => p.UserId == me);
+        var mine = session is null ? null : Seat(session, me, request.ParticipantId);
         if (session is null || mine is null)
         {
             return Results.NotFound();
@@ -485,9 +587,11 @@ public static class GameSessionEndpoints
             return Results.Unauthorized();
         }
         var session = await LoadTracked(db, id, ct);
-        var mine = session?.Participants.FirstOrDefault(p => p.UserId == me);
-        var unit = mine?.Units.FirstOrDefault(u => u.Id == unitId);
-        if (session is null || mine is null || unit is null)
+        var unit = session?.Participants
+            .Where(p => session.CanControl(p, me))
+            .SelectMany(p => p.Units)
+            .FirstOrDefault(u => u.Id == unitId);
+        if (session is null || unit is null)
         {
             return Results.NotFound();
         }
@@ -539,7 +643,7 @@ public static class GameSessionEndpoints
             return Results.Unauthorized();
         }
         var session = await LoadTracked(db, id, ct);
-        var mine = session?.Participants.FirstOrDefault(p => p.UserId == me);
+        var mine = session is null ? null : Seat(session, me, request.ParticipantId);
         if (session is null || mine is null)
         {
             return Results.NotFound();
@@ -562,9 +666,11 @@ public static class GameSessionEndpoints
             return Problem("cpCost", "CP cost cannot be negative.");
         }
 
+        var roundNumber = request.RoundNumber is { } r && r >= 1 ? r : Math.Max(1, session.CurrentRound);
         mine.Actions.Add(new GameAction
         {
-            RoundNumber = request.RoundNumber is { } r && r >= 1 ? r : Math.Max(1, session.CurrentRound),
+            RoundNumber = roundNumber,
+            Phase = roundNumber == session.CurrentRound ? CurrentPhaseName(session) : null,
             Kind = kind,
             Name = name,
             CpCost = request.CpCost,
@@ -584,13 +690,121 @@ public static class GameSessionEndpoints
             return Results.Unauthorized();
         }
         var session = await LoadTracked(db, id, ct);
-        var mine = session?.Participants.FirstOrDefault(p => p.UserId == me);
-        var action = mine?.Actions.FirstOrDefault(a => a.Id == actionId);
-        if (session is null || mine is null || action is null)
+        var owner = session?.Participants
+            .Where(p => session.CanControl(p, me))
+            .FirstOrDefault(p => p.Actions.Any(a => a.Id == actionId));
+        if (session is null || owner is null)
         {
             return Results.NotFound();
         }
-        mine.Actions.Remove(action);
+        owner.Actions.RemoveAll(a => a.Id == actionId);
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Adds a typed-in unit to a seat the caller controls, during setup or play.
+    private static async Task<IResult> AddUnit(
+        Guid id, AddUnitRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var seat = session is null ? null : Seat(session, me, request.ParticipantId);
+        if (session is null || seat is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "The game is no longer editable.");
+        }
+        if (seat.Status != ParticipantStatus.Accepted)
+        {
+            return Problem("status", "Accept the invite before adding units.");
+        }
+        var name = request.Name?.Trim() ?? string.Empty;
+        if (name.Length is < 1 or > MaxUnitName)
+        {
+            return Problem("name", $"A unit name (1-{MaxUnitName} characters) is required.");
+        }
+        if (request.Models is < 1 or > MaxModels)
+        {
+            return Problem("models", $"Models must be between 1 and {MaxModels}.");
+        }
+        if (request.Points is < 0)
+        {
+            return Problem("points", "Points cannot be negative.");
+        }
+        if (seat.Units.Count >= MaxUnits)
+        {
+            return Problem("units", $"A player can field at most {MaxUnits} units.");
+        }
+
+        var models = request.Models ?? 1;
+        seat.Units.Add(new GameUnit
+        {
+            Name = name,
+            MaxModels = models,
+            StartingModels = models,
+            CurrentModels = models,
+            Points = request.Points ?? 0,
+        });
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Removes a unit from a seat the caller controls, to correct a mistake.
+    private static async Task<IResult> RemoveUnit(
+        Guid id, Guid unitId, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var owner = session?.Participants
+            .Where(p => session.CanControl(p, me))
+            .FirstOrDefault(p => p.Units.Any(u => u.Id == unitId));
+        if (session is null || owner is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "The game is no longer editable.");
+        }
+        owner.Units.RemoveAll(u => u.Id == unitId);
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Free-text faction for a seat, mainly for players without a list.
+    private static async Task<IResult> SetFaction(
+        Guid id, SetFactionRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var seat = session is null ? null : Seat(session, me, request.ParticipantId);
+        if (session is null || seat is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "The game is no longer editable.");
+        }
+        seat.FactionName = Clip(request.FactionName, MaxFaction);
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -625,7 +839,9 @@ public static class GameSessionEndpoints
             ? []
             : await db.ArmyLists.Where(l => listIds.Contains(l.Id)).Select(l => l.Id).ToListAsync(ct);
 
-        foreach (var p in players)
+        // Guests have no account, so only real players get a history row; guests
+        // appear in those rows as opponents.
+        foreach (var p in players.Where(p => p.UserId is not null))
         {
             var mineTotal = totals[p.Id];
             var others = players.Where(o => o.Id != p.Id).ToList();
@@ -640,7 +856,7 @@ public static class GameSessionEndpoints
             if (others.Count == 1)
             {
                 opponentUserId = others[0].UserId;
-                opponentName = others[0].User.Username;
+                opponentName = others[0].DisplayName;
                 opponentFaction = others[0].FactionName;
                 opponentScore = totals[others[0].Id];
             }
@@ -652,7 +868,7 @@ public static class GameSessionEndpoints
 
             db.Games.Add(new Game
             {
-                UserId = p.UserId,
+                UserId = p.UserId!.Value,
                 PlayedOn = today,
                 GameSystemKey = session.GameSystemKey,
                 Result = result,
@@ -685,11 +901,42 @@ public static class GameSessionEndpoints
     private static async Task Broadcast(IHubContext<GameHub> hub, GameSession s, CancellationToken ct)
     {
         await hub.Clients.Group(GameHub.SessionGroup(s.Id)).SendAsync("sessionUpdated", s.Id, ct);
-        foreach (var uid in s.Participants.Select(p => p.UserId).Distinct())
+        foreach (var uid in s.Participants.Where(p => p.UserId is not null).Select(p => p.UserId!.Value).Distinct())
         {
             await hub.Clients.Group(GameHub.UserGroup(uid)).SendAsync("sessionsChanged", s.Id, ct);
         }
     }
+
+    // Players in the order they take turns within a round.
+    private static List<GameParticipant> TurnOrder(GameSession s) =>
+        [.. s.Participants.Where(p => p.Status == ParticipantStatus.Accepted).OrderBy(p => p.Seat)];
+
+    private static string? CurrentPhaseName(GameSession s)
+    {
+        var phases = GamePhases.For(s).Phases;
+        return phases.Count == 0 ? null : phases[Math.Clamp(s.CurrentPhase, 0, phases.Count - 1)];
+    }
+
+    // Trims, clips to a column length, and maps blank to null.
+    private static string? Clip(string? value, int max)
+    {
+        var v = value?.Trim();
+        return string.IsNullOrEmpty(v) ? null : v[..Math.Min(v.Length, max)];
+    }
+
+    private static bool IsSeated(GameParticipant p) =>
+        p.Status is ParticipantStatus.Invited or ParticipantStatus.Accepted;
+
+    private static bool IsFull(GameSession s) => s.Participants.Count(IsSeated) >= MaxParticipants;
+
+    private static int NextSeat(GameSession s) =>
+        s.Participants.Count == 0 ? 0 : s.Participants.Max(p => p.Seat) + 1;
+
+    // The seat a request acts on: the caller's own, or a seat they control by id.
+    private static GameParticipant? Seat(GameSession s, Guid me, Guid? participantId) =>
+        participantId is { } pid
+            ? s.Participants.FirstOrDefault(p => p.Id == pid && s.CanControl(p, me))
+            : s.Participants.FirstOrDefault(p => p.UserId == me);
 
     private static int Total(GameParticipant p) =>
         p.Rounds.Sum(r => r.PrimaryScore + r.Secondaries.Sum(x => x.Score));
@@ -698,20 +945,27 @@ public static class GameSessionEndpoints
     {
         var participants = s.Participants
             .OrderBy(p => p.Seat)
-            .Select(p => ToParticipant(p, me, s.StartingCp))
+            .Select(p => ToParticipant(s, p, me))
             .ToList();
+        var structure = GamePhases.For(s);
+        var order = TurnOrder(s);
+        Guid? turnParticipantId = s.Status == GameSessionStatus.Active && structure.PerPlayerTurns && order.Count > 0
+            ? order[Math.Clamp(s.CurrentTurn, 0, order.Count - 1)].Id
+            : null;
         return new SessionDto(
             s.Id, s.Name, s.GameSystemKey, s.PointsLimit, s.BattleSize, s.StartingCp, s.Status.ToString(), s.CurrentRound,
-            StandardRounds(s.GameSystemKey), s.CreatedByUserId, s.CreatedByUserId == me, MaxParticipants,
+            s.MaxRounds, structure.Phases, structure.PerPlayerTurns, s.CurrentPhase, turnParticipantId,
+            s.CreatedByUserId, s.CreatedByUserId == me, MaxParticipants,
             s.StartedAt, s.FinishedAt, participants);
     }
 
-    private static ParticipantDto ToParticipant(GameParticipant p, Guid me, int startingCp)
+    private static ParticipantDto ToParticipant(GameSession s, GameParticipant p, Guid me)
     {
+        var startingCp = s.StartingCp;
         var units = p.Units
             .Select(u => new UnitDto(
                 u.Id, u.Name, u.MaxModels, u.StartingModels, u.CurrentModels, u.Destroyed,
-                u.IsWarlord, u.EnhancementName, u.Points, u.Wargear))
+                u.IsWarlord, u.EnhancementName, u.Points, u.Wargear, DatasheetMapper.ToDto(u.Datasheet)))
             .ToList();
         // CP spent is the sum of each round's logged stratagem/ability costs, so
         // logging a stratagem's cost is the only place spend is entered.
@@ -730,13 +984,15 @@ public static class GameSessionEndpoints
             .ToList();
         var actions = p.Actions
             .OrderBy(a => a.RoundNumber)
-            .Select(a => new ActionDto(a.Id, a.RoundNumber, a.Kind.ToString(), a.Name, a.CpCost, a.Note))
+            .Select(a => new ActionDto(a.Id, a.RoundNumber, a.Phase, a.Kind.ToString(), a.Name, a.CpCost, a.Note))
             .ToList();
 
         var currentCp = startingCp + p.Rounds.Sum(r => r.CpGained) - p.Actions.Sum(a => a.CpCost ?? 0);
         return new ParticipantDto(
-            p.Id, p.UserId, p.User.Username, p.Status.ToString(), p.Seat, p.ArmyListId, p.FactionName,
+            p.Id, p.UserId, p.DisplayName, p.Status.ToString(), p.Seat, p.ArmyListId, p.FactionName,
             p.UserId == me,
+            p.IsGuest,
+            s.CanControl(p, me),
             rounds.Sum(r => r.RoundTotal),
             currentCp,
             units.Count,

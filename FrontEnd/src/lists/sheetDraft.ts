@@ -1,0 +1,80 @@
+import { splitKeywords, type Datasheet, type DatasheetStat, type Enhancement } from '../lib/datasheet'
+import { weaponColumns, type GameSystem } from '../lib/gameSystems'
+
+// Editable copy of a datasheet. Keyword lists stay as typed text until saved.
+export interface SheetDraft {
+  stats: DatasheetStat[]
+  weapons: WeaponDraft[]
+  abilities: { name: string; text: string }[]
+  keywords: string
+  factionKeywords: string
+  enhancements: { name: string; points: string }[]
+}
+
+export interface WeaponDraft {
+  name: string
+  type: string
+  stats: DatasheetStat[]
+  keywords: string
+}
+
+export function blankStats(labels: string[]): DatasheetStat[] {
+  return labels.map((label) => ({ label, value: '' }))
+}
+
+// Saved stats in the system's default column order, with blank cells for
+// missing defaults and custom stats after them, so every column stays editable.
+function withDefaults(saved: DatasheetStat[], labels: string[]): DatasheetStat[] {
+  const rest = saved.map((s) => ({ ...s }))
+  const ordered = labels.map((label) => {
+    const i = rest.findIndex((s) => s.label.toLowerCase() === label.toLowerCase())
+    return i >= 0 ? rest.splice(i, 1)[0] : { label, value: '' }
+  })
+  return [...ordered, ...rest]
+}
+
+export function sheetDraftFrom(sheet: Datasheet | null | undefined, enhancements: Enhancement[], system: GameSystem): SheetDraft {
+  return {
+    stats: withDefaults(sheet?.stats ?? [], system.unitStats),
+    weapons: (sheet?.weapons ?? []).map((w) => ({
+      name: w.name,
+      type: w.type,
+      stats: withDefaults(w.stats, weaponColumns(system, w.type)),
+      keywords: w.keywords.join(', '),
+    })),
+    abilities: (sheet?.abilities ?? []).map((a) => ({ name: a.name, text: a.text ?? '' })),
+    keywords: (sheet?.keywords ?? []).join(', '),
+    factionKeywords: (sheet?.factionKeywords ?? []).join(', '),
+    enhancements: enhancements.map((e) => ({ name: e.name, points: e.points == null ? '' : String(e.points) })),
+  }
+}
+
+const filledStats = (stats: DatasheetStat[]) =>
+  stats.map((s) => ({ label: s.label.trim(), value: s.value.trim() })).filter((s) => s.value)
+
+// The datasheet to save, or null when nothing was filled in.
+export function sheetFromDraft(d: SheetDraft): Datasheet | null {
+  const sheet: Datasheet = {
+    stats: filledStats(d.stats),
+    weapons: d.weapons
+      .filter((w) => w.name.trim())
+      .map((w) => ({ name: w.name.trim(), type: w.type, stats: filledStats(w.stats), keywords: splitKeywords(w.keywords) })),
+    abilities: d.abilities
+      .filter((a) => a.name.trim() || a.text.trim())
+      .map((a) => ({ name: a.name.trim(), text: a.text.trim() || null })),
+    keywords: splitKeywords(d.keywords),
+    factionKeywords: splitKeywords(d.factionKeywords),
+  }
+  const empty =
+    sheet.stats.length + sheet.weapons.length + sheet.abilities.length + sheet.keywords.length + sheet.factionKeywords.length === 0
+  return empty ? null : sheet
+}
+
+export function enhancementsFromDraft(d: SheetDraft): Enhancement[] {
+  return d.enhancements
+    .filter((e) => e.name.trim())
+    .map((e) => {
+      const n = parseInt(e.points, 10)
+      return { name: e.name.trim(), points: Number.isNaN(n) ? null : n }
+    })
+}

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BattleLibrary.Api.Lists;
 
-// Unit presets: saved typed fields for a unit, reusable when adding it to any of
+// Unit presets: saved typed fields and datasheet for a unit, reusable when adding it to any of
 // the owner's lists for the same game system.
 public static partial class ListEndpoints
 {
@@ -33,7 +33,7 @@ public static partial class ListEndpoints
         var query = db.LoadoutPresets.Where(p => p.UserId == userId);
         if (!string.IsNullOrWhiteSpace(system))
         {
-            var key = GameSystems.Normalize(system);
+            var key = await GameSystemEndpoints.NormalizeKey(db, system, ct);
             query = query.Where(p => p.GameSystemKey == key);
         }
 
@@ -50,7 +50,7 @@ public static partial class ListEndpoints
             return Results.Unauthorized();
         }
 
-        var system = GameSystems.Normalize(request.GameSystemKey);
+        var system = await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct);
         var unitName = Clip(request.UnitName, 200) ?? DefaultEntryName;
         var name = Clip(request.Name, 80) ?? Clip(unitName, 80)!;
 
@@ -69,8 +69,9 @@ public static partial class ListEndpoints
         preset.Points = request.Points;
         preset.ModelCount = request.ModelCount;
         preset.Wargear = Clip(request.Wargear, 2000);
-        preset.Enhancement = Clip(request.Enhancement, 200);
+        preset.Enhancements = DatasheetMapper.ToDomain(request.Enhancements);
         preset.Notes = Clip(request.Notes, 2000);
+        preset.Datasheet = DatasheetMapper.ToDomain(request.Datasheet);
         preset.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return Results.Ok(PresetToDto(preset));
@@ -94,6 +95,6 @@ public static partial class ListEndpoints
     }
 
     private static LoadoutPresetDto PresetToDto(LoadoutPreset p) => new(
-        p.Id, p.GameSystemKey, p.Name, p.UnitName, p.Points, p.ModelCount, p.Wargear, p.Enhancement, p.Notes,
-        p.UpdatedAt);
+        p.Id, p.GameSystemKey, p.Name, p.UnitName, p.Points, p.ModelCount, p.Wargear,
+        DatasheetMapper.ToDto(p.Enhancements), p.Notes, DatasheetMapper.ToDto(p.Datasheet), p.UpdatedAt);
 }

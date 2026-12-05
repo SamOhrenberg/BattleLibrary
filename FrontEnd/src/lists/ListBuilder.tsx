@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../lib/api'
-import { GAME_SYSTEMS, systemName } from '../lib/gameSystems'
+import { useGameSystem, useGameSystems } from '../lib/gameSystems'
 import {
   addEntry,
   addForce,
@@ -59,6 +59,8 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
   const { notify } = useTour()
   const toast = useToast()
   const [list, setList] = useState<ArmyList>(initial)
+  const systems = useGameSystems()
+  const system = useGameSystem(list.gameSystemKey)
   const [details, setDetails] = useState<Details>(() => detailsOf(initial))
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<FormState | null>(null)
@@ -217,8 +219,9 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
         points: fields.points,
         modelCount: fields.modelCount,
         wargear: fields.wargear,
-        enhancement: fields.enhancement,
+        enhancements: fields.enhancements,
         notes: fields.notes,
+        datasheet: fields.datasheet,
       })
       setPresets((prev) =>
         [...prev.filter((p) => p.id !== preset.id), preset].sort((a, b) => a.name.localeCompare(b.name)),
@@ -293,7 +296,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
   const renderEntry = (e: ListEntry, variant: 'normal' | 'leader' | 'embedded') => {
     const meta = [
       e.modelCount != null ? `${e.modelCount} ${e.modelCount === 1 ? 'model' : 'models'}` : null,
-      e.points != null ? `${e.points} pts` : null,
+      e.points != null || e.enhancements.length > 0 ? `${e.cost} pts` : null,
     ].filter(Boolean)
     const wargear = (e.wargear ?? '').split('\n').map((w) => w.trim()).filter(Boolean)
     return (
@@ -315,10 +318,12 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
               ))}
             </ul>
           )}
-          {(e.isWarlord || e.enhancement) && (
+          {(e.isWarlord || e.enhancements.length > 0) && (
             <div className="entry-badges">
               {e.isWarlord && <span className="badge-warlord">★ Warlord</span>}
-              {e.enhancement && <span className="badge-enh">{e.enhancement}</span>}
+              {e.enhancements.map((x, i) => (
+                <span className="badge-enh" key={i}>{x.name}</span>
+              ))}
             </div>
           )}
           {e.notes && <div className="entry-note-text">{e.notes}</div>}
@@ -358,7 +363,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     return (
       <div className="custom-list">
         {items.map((item, i) => {
-          const pts = [item.entry, ...item.attached].reduce((n, x) => n + (x.points ?? 0), 0)
+          const pts = [item.entry, ...item.attached].reduce((n, x) => n + x.cost, 0)
           return (
             <div className="custom-item" key={item.entry.id}>
               <div className="reorder">
@@ -402,7 +407,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     )
   }
 
-  const subtitle = [systemName(list.gameSystemKey), list.factionName, list.detachment].filter(Boolean).join(' · ')
+  const subtitle = [system.name, list.factionName, list.detachment].filter(Boolean).join(' · ')
 
   return (
     <section className="card builder-card">
@@ -466,7 +471,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
                   void saveDetails(next)
                 }}
               >
-                {GAME_SYSTEMS.map((s) => (
+                {systems.map((s) => (
                   <option key={s.key} value={s.key}>
                     {s.name}
                   </option>
@@ -493,7 +498,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
               />
             </label>
             <label className="setup-field">
-              <span>Detachment</span>
+              <span>{system.detachmentLabel}</span>
               <input
                 value={details.detachment}
                 maxLength={200}
@@ -598,7 +603,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
             }}
             disabled={busy}
           >
-            + Add unit
+            + Add {system.unitLabel.toLowerCase()}
           </button>
         </div>
       </div>

@@ -1,0 +1,198 @@
+/* Datasheet editor (inside the unit form sheet) */
+.ds-editor {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.ds-sec {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0 11px;
+  background: var(--surface);
+}
+.ds-sec[open] {
+  padding-bottom: 11px;
+}
+.ds-sec > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+  color: var(--fg);
+  cursor: pointer;
+  list-style: none;
+}
+.ds-sec > summary::-webkit-details-marker {
+  display: none;
+}
+.ds-sec > summary::after {
+  content: '▾';
+  margin-left: auto;
+  color: var(--muted);
+}
+.ds-sec[open] > summary::after {
+  content: '▴';
+}
+.ds-count {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--accent);
+  font-size: 0.75rem;
+  text-align: center;
+}
+.ds-sec > * + * {
+  margin-top: 8px;
+}
+.ds-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ds-row .ds-grow {
+  flex: 1 1 auto;
+}
+.unit-form .ds-row .ds-pts {
+  flex: 0 0 64px;
+  width: 64px;
+}
+.ds-row .ds-kind {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 64px;
+  max-width: 40%;
+}
+.ds-x {
+  flex: none;
+  min-width: 36px;
+  min-height: 36px;
+}
+.ds-card {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.ds-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 5px;
+}
+.ds-stat {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.unit-form .ds-stat input {
+  padding: 6px 4px;
+  text-align: center;
+}
+.unit-form .ds-stat .ds-stat-label {
+  padding: 3px 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.ds-add-row {
+  display: flex;
+  gap: 18px;
+}
+.ds-add {
+  min-height: 36px;
+}
+.unit-form .ds-field {
+  display: grid;
+  gap: 5px;
+}
+
+/* Datasheet view (live game unit cards) */
+.ds-view {
+  flex: 1 1 100%;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+  font-size: 0.82rem;
+}
+.dsv-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.dsv-stat {
+  display: grid;
+  justify-items: center;
+  min-width: 44px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.dsv-stat-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dsv-stat-value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dsv-stats.small .dsv-stat {
+  min-width: 38px;
+  padding: 2px 5px;
+}
+.dsv-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.dsv-group h5 {
+  margin: 0;
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dsv-weapon {
+  display: grid;
+  gap: 4px;
+}
+.dsv-weapon-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-weight: 600;
+}
+.dsv-chip {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+.dsv-ability {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.dsv-keywords p {
+  margin: 0;
+  color: var(--muted);
+}
+.dsv-kw-label {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}

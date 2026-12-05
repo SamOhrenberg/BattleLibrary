@@ -74,7 +74,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     target: 'unit-name',
     title: 'Fill in what you want',
-    body: 'Only the name matters. Models, points, wargear, enhancement and notes are all optional.',
+    body: 'Only the name matters. Points, wargear, enhancements and the datasheet are all optional.',
     placement: 'bottom',
   },
   {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError } from '../lib/api'
-import { GAME_SYSTEMS, systemName } from '../lib/gameSystems'
+import { useGameSystems, type GameSystem } from '../lib/gameSystems'
 import { createList, deleteList, duplicateList, getList, getLists, type ArmyList, type ArmyListSummary } from '../lib/lists'
 import { useTour } from '../onboarding/TourContext'
 import { useToast } from '../ui/Toast'
@@ -136,14 +136,16 @@ interface ArmyGroup {
 // "Chaos - Chaos Daemons" reads as "Chaos Daemons" once grouped under that faction.
 const shortFaction = (name: string) => name.split(' - ').pop() || name
 
-function groupLists(lists: ArmyListSummary[]): ArmyGroup[] {
+const nameIn = (systems: GameSystem[], key: string) => systems.find((s) => s.key === key)?.name ?? (key || 'Other')
+
+function groupLists(lists: ArmyListSummary[], systems: GameSystem[]): ArmyGroup[] {
   const groups = new Map<string, ArmyGroup>()
   for (const l of lists) {
     const faction = l.factionName || 'No faction'
     const key = `${l.gameSystemKey}\u0000${faction}`
     let group = groups.get(key)
     if (!group) {
-      group = { key, faction, system: systemName(l.gameSystemKey), lists: [] }
+      group = { key, faction, system: nameIn(systems, l.gameSystemKey), lists: [] }
       groups.set(key, group)
     }
     group.lists.push(l)
@@ -178,6 +180,7 @@ function ListIndex({
   onDuplicate: (id: string) => void
   onDelete: (id: string) => void
 }) {
+  const known = useGameSystems()
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsed)
   const [system, setSystem] = useState(ALL_SYSTEMS)
   const [query, setQuery] = useState('')
@@ -199,9 +202,9 @@ function ListIndex({
   const systems = useMemo(
     () =>
       [...new Set((lists ?? []).map((l) => l.gameSystemKey))]
-        .map((key) => ({ key, name: systemName(key) }))
+        .map((key) => ({ key, name: nameIn(known, key) }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [lists],
+    [lists, known],
   )
   const multiSystem = systems.length > 1
   const term = query.trim().toLowerCase()
@@ -215,7 +218,7 @@ function ListIndex({
       ),
     [lists, system, term],
   )
-  const groups = useMemo(() => groupLists(visible), [visible])
+  const groups = useMemo(() => groupLists(visible, known), [visible, known])
 
   if (lists === null) return <p className="hint">Loading…</p>
   if (lists.length === 0) {
@@ -348,7 +351,8 @@ function ListRow({
 function CreateForm({ onCreated, onCancel }: { onCreated: (list: ArmyList) => void; onCancel: () => void }) {
   const tour = useTour()
   const [name, setName] = useState('')
-  const [systemKey, setSystemKey] = useState<string>(GAME_SYSTEMS[0].key)
+  const systems = useGameSystems()
+  const [systemKey, setSystemKey] = useState<string>(systems[0]?.key ?? 'other')
   const [faction, setFaction] = useState('')
   const [detachment, setDetachment] = useState('')
   const [limit, setLimit] = useState('')
@@ -386,7 +390,7 @@ function CreateForm({ onCreated, onCancel }: { onCreated: (list: ArmyList) => vo
         <label>
           Game system
           <select value={systemKey} onChange={(e) => setSystemKey(e.target.value)}>
-            {GAME_SYSTEMS.map((s) => (
+            {systems.map((s) => (
               <option key={s.key} value={s.key}>{s.name}</option>
             ))}
           </select>

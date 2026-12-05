@@ -48,8 +48,10 @@ public sealed class ListEntryConfiguration : IEntityTypeConfiguration<ListEntry>
     {
         builder.Property(e => e.Name).IsRequired().HasMaxLength(200);
         builder.Property(e => e.Wargear).HasMaxLength(2000);
-        builder.Property(e => e.Enhancement).HasMaxLength(200);
         builder.Property(e => e.Notes).HasMaxLength(2000);
+        builder.Ignore(e => e.Cost);
+        builder.OwnsMany(e => e.Enhancements, x => x.ToJson());
+        builder.OwnsOne(e => e.Datasheet, DatasheetMapping.Configure);
         builder.HasIndex(e => e.ArmyListId);
         builder.HasIndex(e => e.ListForceId);
     }
@@ -63,13 +65,53 @@ public sealed class LoadoutPresetConfiguration : IEntityTypeConfiguration<Loadou
         builder.Property(p => p.Name).IsRequired().HasMaxLength(80);
         builder.Property(p => p.UnitName).IsRequired().HasMaxLength(200);
         builder.Property(p => p.Wargear).HasMaxLength(2000);
-        builder.Property(p => p.Enhancement).HasMaxLength(200);
         builder.Property(p => p.Notes).HasMaxLength(2000);
+        builder.OwnsMany(p => p.Enhancements, x => x.ToJson());
+        builder.OwnsOne(p => p.Datasheet, DatasheetMapping.Configure);
         builder.HasIndex(p => new { p.UserId, p.GameSystemKey });
 
         builder.HasOne<User>()
             .WithMany()
             .HasForeignKey(p => p.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+
+public sealed class GameSystemConfiguration : IEntityTypeConfiguration<GameSystem>
+{
+    public void Configure(EntityTypeBuilder<GameSystem> builder)
+    {
+        builder.Property(s => s.Key).IsRequired().HasMaxLength(100);
+        builder.Property(s => s.Name).IsRequired().HasMaxLength(60);
+        builder.Property(s => s.UnitLabel).IsRequired().HasMaxLength(30);
+        builder.Property(s => s.UnitsLabel).IsRequired().HasMaxLength(30);
+        builder.Property(s => s.EnhancementLabel).IsRequired().HasMaxLength(30);
+        builder.Property(s => s.EnhancementsLabel).IsRequired().HasMaxLength(30);
+        builder.Property(s => s.DetachmentLabel).IsRequired().HasMaxLength(30);
+        builder.OwnsMany(s => s.WeaponTypes, w => w.ToJson());
+        builder.OwnsMany(s => s.BattleSizes, b => b.ToJson());
+        builder.HasIndex(s => s.Key).IsUnique();
+    }
+}
+
+// A datasheet is one JSON document; its lists nest inside it.
+internal static class DatasheetMapping
+{
+    public static void Configure<TOwner>(OwnedNavigationBuilder<TOwner, Datasheet> d)
+        where TOwner : class
+    {
+        d.ToJson();
+        Nested(d);
+    }
+
+    // For a datasheet nested inside another JSON document.
+    public static void Nested<TOwner>(OwnedNavigationBuilder<TOwner, Datasheet> d)
+        where TOwner : class
+    {
+        d.Ignore(x => x.IsEmpty);
+        d.OwnsMany(x => x.Stats);
+        d.OwnsMany(x => x.Abilities);
+        d.OwnsMany(x => x.Weapons, w => w.OwnsMany(x => x.Stats));
     }
 }

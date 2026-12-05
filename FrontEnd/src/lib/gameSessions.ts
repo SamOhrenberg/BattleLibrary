@@ -1,4 +1,5 @@
 import { ApiError, authFetch } from './api'
+import type { Datasheet } from './datasheet'
 
 // Live multiplayer game sessions. Every mutating call returns the caller's view
 // of the full session; real-time pushes (see gameHub) tell clients to refetch.
@@ -18,6 +19,7 @@ export interface SessionUnit {
   enhancementName: string | null
   points: number
   wargear: string[]
+  datasheet: Datasheet | null
 }
 
 export interface SessionSecondary {
@@ -38,6 +40,8 @@ export interface SessionRound {
 export interface SessionAction {
   id: string
   roundNumber: number
+  // The phase the game was in when logged; null for round-only games.
+  phase: string | null
   kind: ActionKind
   name: string
   cpCost: number | null
@@ -46,13 +50,17 @@ export interface SessionAction {
 
 export interface SessionParticipant {
   id: string
-  userId: string
+  // Null for a guest: a named player with no account that the host drives.
+  userId: string | null
   username: string
   status: ParticipantStatus
   seat: number
   armyListId: string | null
   factionName: string | null
   isMe: boolean
+  isGuest: boolean
+  // True for the caller's own seat, and for every guest seat when the caller hosts.
+  canEdit: boolean
   totalScore: number
   currentCp: number
   unitsTotal: number
@@ -74,6 +82,12 @@ export interface GameSession {
   // The standard battle-round count this game runs to (4 for Kill Team, 5 for
   // 40k). The host advances up to this cap and can finish earlier to end short.
   maxRounds: number
+  // Phases of a round for this system (empty: round-only) and where the game is.
+  // turnParticipantId is whose turn it is, or null when players don't take turns.
+  phases: string[]
+  perPlayerTurns: boolean
+  currentPhase: number
+  turnParticipantId: string | null
   createdByUserId: string
   isHost: boolean
   maxParticipants: number
@@ -130,8 +144,13 @@ export const inviteToSession = (id: string, username: string) =>
 export const respondToSession = (id: string, accept: boolean) =>
   send<GameSession>(`${base}/${id}/respond`, 'POST', { accept })
 
-export const setSessionList = (id: string, listId: string | null) =>
-  send<GameSession>(`${base}/${id}/list`, 'POST', { listId })
+// Host-only, during setup: seat a named player with no account.
+export const addGuest = (id: string, name: string) =>
+  send<GameSession>(`${base}/${id}/guests`, 'POST', { name })
+
+// participantId targets a guest seat the host drives; omitted means your own seat.
+export const setSessionList = (id: string, listId: string | null, participantId?: string) =>
+  send<GameSession>(`${base}/${id}/list`, 'POST', { listId, participantId })
 
 export const leaveSession = (id: string) => send<void>(`${base}/${id}/leave`, 'POST')
 
@@ -143,10 +162,14 @@ export const startSession = (id: string) => send<GameSession>(`${base}/${id}/sta
 
 export const advanceSession = (id: string) => send<GameSession>(`${base}/${id}/advance`, 'POST')
 
+// Host-only: one phase forward or back within the current round.
+export const stepSession = (id: string, forward: boolean) =>
+  send<GameSession>(`${base}/${id}/step`, 'POST', { forward })
+
 export const setSessionRound = (
   id: string,
   round: number,
-  body: { primaryScore: number; cpGained: number; secondaries: SessionSecondary[] },
+  body: { primaryScore: number; cpGained: number; secondaries: SessionSecondary[]; participantId?: string },
 ) => send<GameSession>(`${base}/${id}/rounds/${round}`, 'PUT', body)
 
 export const updateSessionUnit = (
@@ -157,8 +180,27 @@ export const updateSessionUnit = (
 
 export const logSessionAction = (
   id: string,
-  body: { roundNumber: number | null; kind: ActionKind; name: string; cpCost: number | null; note: string | null },
+  body: {
+    roundNumber: number | null
+    kind: ActionKind
+    name: string
+    cpCost: number | null
+    note: string | null
+    participantId?: string
+  },
 ) => send<GameSession>(`${base}/${id}/actions`, 'POST', body)
+
+// A unit typed in during setup or play, for a side with no list or reinforcements.
+export const addSessionUnit = (
+  id: string,
+  body: { name: string; models: number | null; points: number | null; participantId?: string },
+) => send<GameSession>(`${base}/${id}/units`, 'POST', body)
+
+export const removeSessionUnit = (id: string, unitId: string) =>
+  send<GameSession>(`${base}/${id}/units/${unitId}`, 'DELETE')
+
+export const setSessionFaction = (id: string, factionName: string | null, participantId?: string) =>
+  send<GameSession>(`${base}/${id}/faction`, 'PUT', { factionName, participantId })
 
 export const deleteSessionAction = (id: string, actionId: string) =>
   send<GameSession>(`${base}/${id}/actions/${actionId}`, 'DELETE')

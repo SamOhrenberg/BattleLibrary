@@ -1,4 +1,5 @@
 import { ApiError, authFetch } from './api'
+import type { Datasheet, Enhancement } from './datasheet'
 
 // Account-scoped, freeform army lists. Every field is typed by the owner and
 // nothing is validated against game rules. Mutating calls return the full list.
@@ -16,8 +17,11 @@ export interface ListEntry {
   points: number | null
   modelCount: number | null
   wargear: string | null
-  enhancement: string | null
+  enhancements: Enhancement[]
   notes: string | null
+  datasheet: Datasheet | null
+  // Points plus enhancement points.
+  cost: number
   sortOrder: number
   isWarlord: boolean
   // The entry this one is attached to (e.g. a leader joining a unit), or null.
@@ -65,9 +69,10 @@ export interface EntryFields {
   points?: number | null
   modelCount?: number | null
   wargear?: string | null
-  enhancement?: string | null
+  enhancements?: Enhancement[]
   notes?: string | null
   forceId?: string | null
+  datasheet?: Datasheet | null
 }
 
 export async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
@@ -159,9 +164,10 @@ export function entryFields(e: ListEntry): EntryFields {
     points: e.points,
     modelCount: e.modelCount,
     wargear: e.wargear,
-    enhancement: e.enhancement,
+    enhancements: e.enhancements,
     notes: e.notes,
     forceId: e.forceId,
+    datasheet: e.datasheet,
   }
 }
 

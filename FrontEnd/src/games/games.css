@@ -339,6 +339,7 @@
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -677,6 +678,9 @@
 .person-sub.warn { color: var(--err); }
 
 .unit-group { margin-top: 10px; }
+.add-unit, .faction-input { margin-top: 8px; }
+.faction-input { width: 100%; }
+.add-unit .cp-input { width: 52px; }
 .unit-group + .unit-group { margin-top: 12px; }
 .unit-role {
   font-size: 0.72rem;
@@ -805,6 +809,109 @@
   background: var(--accent);
   color: var(--accent-ink);
   border-color: var(--accent);
+}
+/* Phase tracker: whose turn and which phase of the round. */
+.phase-bar {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.phase-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.phase-turn {
+  color: var(--muted);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.phase-name {
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+/* The current phase keeps its full name; the rest share what space is left. */
+.phase-steps {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.phase-steps li {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 2px;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phase-steps li.done { color: var(--fg); }
+.phase-steps li.active {
+  flex: 0 0 auto;
+  padding-inline: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.phase-nav {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.phase-nav .btn-sm { min-height: 44px; min-width: 88px; }
+.phase-nav .btn-sm:disabled { opacity: 0.4; cursor: default; }
+
+/* Player switcher: one device filling in several seats. Scrolls sideways
+   within itself so any number of players fits a phone. */
+.seat-switcher {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  padding-bottom: 4px;
+  margin-bottom: 12px;
+}
+.seat-chip {
+  flex: none;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 14rem;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.seat-chip.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
+}
+.seat-score {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: .8;
 }
 .final-round-note {
   margin: 0;
@@ -1123,3 +1230,5 @@
   gap: 10px;
   margin-bottom: 6px;
 }
+.u-sheet { flex: none; color: var(--muted); font-size: 0.75rem; }
+.unit-row.open { flex-wrap: wrap; }

@@ -318,13 +318,17 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<Guid>("GameSessionId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("GuestName")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
                     b.Property<int>("Seat")
                         .HasColumnType("integer");
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -352,7 +356,13 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<Guid>("CreatedByUserId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("CurrentPhase")
+                        .HasColumnType("integer");
+
                     b.Property<int>("CurrentRound")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("CurrentTurn")
                         .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("FinishedAt")
@@ -363,9 +373,19 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int>("MaxRounds")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Name")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
+
+                    b.Property<bool>("PerPlayerTurns")
+                        .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<List<string>>("Phases")
+                        .IsRequired()
+                        .HasColumnType("text[]");
 
                     b.Property<int?>("PointsLimit")
                         .HasColumnType("integer");
@@ -436,6 +456,80 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.ToTable("ArmyLists");
                 });
 
+            modelBuilder.Entity("BattleLibrary.Domain.Lists.GameSystem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DetachmentLabel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("EnhancementLabel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("EnhancementsLabel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<bool>("PerPlayerTurns")
+                        .HasColumnType("boolean");
+
+                    b.PrimitiveCollection<List<string>>("Phases")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<int>("Rounds")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("UnitLabel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.PrimitiveCollection<List<string>>("UnitStats")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("UnitsLabel")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("UsesPoints")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Key")
+                        .IsUnique();
+
+                    b.ToTable("GameSystems");
+                });
+
             modelBuilder.Entity("BattleLibrary.Domain.Lists.ListEntry", b =>
                 {
                     b.Property<Guid>("Id")
@@ -449,10 +543,6 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Enhancement")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
 
                     b.Property<bool>("IsWarlord")
                         .HasColumnType("boolean");
@@ -524,10 +614,6 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Enhancement")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("GameSystemKey")
                         .IsRequired()
@@ -758,8 +844,7 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.HasOne("BattleLibrary.Domain.Accounts.User", "User")
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
 
                     b.OwnsMany("BattleLibrary.Domain.Games.GameAction", "Actions", b1 =>
                         {
@@ -778,6 +863,8 @@ namespace BattleLibrary.Infrastructure.Migrations
                                 .IsRequired();
 
                             b1.Property<string>("Note");
+
+                            b1.Property<string>("Phase");
 
                             b1.Property<int>("RoundNumber");
 
@@ -883,6 +970,132 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1.WithOwner()
                                 .HasForeignKey("GameParticipantId");
+
+                            b1.OwnsOne("BattleLibrary.Domain.Lists.Datasheet", "Datasheet", b2 =>
+                                {
+                                    b2.Property<Guid>("GameUnitGameParticipantId");
+
+                                    b2.Property<int>("GameUnit__synthesizedOrdinal");
+
+                                    b2.PrimitiveCollection<string>("FactionKeywords")
+                                        .IsRequired();
+
+                                    b2.PrimitiveCollection<string>("Keywords")
+                                        .IsRequired();
+
+                                    b2.HasKey("GameUnitGameParticipantId", "GameUnit__synthesizedOrdinal");
+
+                                    b2.ToTable("GameParticipants");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("GameUnitGameParticipantId", "GameUnit__synthesizedOrdinal");
+
+                                    b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetAbility", "Abilities", b3 =>
+                                        {
+                                            b3.Property<Guid>("DatasheetGameUnitGameParticipantId");
+
+                                            b3.Property<int>("DatasheetGameUnit__synthesizedOrdinal");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAdd();
+
+                                            b3.Property<string>("Name")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Text");
+
+                                            b3.HasKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                            b3.ToTable("GameParticipants");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal");
+                                        });
+
+                                    b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b3 =>
+                                        {
+                                            b3.Property<Guid>("DatasheetGameUnitGameParticipantId");
+
+                                            b3.Property<int>("DatasheetGameUnit__synthesizedOrdinal");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAdd();
+
+                                            b3.Property<string>("Label")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Value")
+                                                .IsRequired();
+
+                                            b3.HasKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                            b3.ToTable("GameParticipants");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal");
+                                        });
+
+                                    b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetWeapon", "Weapons", b3 =>
+                                        {
+                                            b3.Property<Guid>("DatasheetGameUnitGameParticipantId");
+
+                                            b3.Property<int>("DatasheetGameUnit__synthesizedOrdinal");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAdd();
+
+                                            b3.PrimitiveCollection<string>("Keywords")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Name")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Type")
+                                                .IsRequired();
+
+                                            b3.HasKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                            b3.ToTable("GameParticipants");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal");
+
+                                            b3.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b4 =>
+                                                {
+                                                    b4.Property<Guid>("DatasheetWeaponDatasheetGameUnitGameParticipantId");
+
+                                                    b4.Property<int>("DatasheetWeaponDatasheetGameUnit__synthesizedOrdinal");
+
+                                                    b4.Property<int>("DatasheetWeapon__synthesizedOrdinal");
+
+                                                    b4.Property<int>("__synthesizedOrdinal")
+                                                        .ValueGeneratedOnAdd();
+
+                                                    b4.Property<string>("Label")
+                                                        .IsRequired();
+
+                                                    b4.Property<string>("Value")
+                                                        .IsRequired();
+
+                                                    b4.HasKey("DatasheetWeaponDatasheetGameUnitGameParticipantId", "DatasheetWeaponDatasheetGameUnit__synthesizedOrdinal", "DatasheetWeapon__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                                    b4.ToTable("GameParticipants");
+
+                                                    b4.WithOwner()
+                                                        .HasForeignKey("DatasheetWeaponDatasheetGameUnitGameParticipantId", "DatasheetWeaponDatasheetGameUnit__synthesizedOrdinal", "DatasheetWeapon__synthesizedOrdinal");
+                                                });
+
+                                            b3.Navigation("Stats");
+                                        });
+
+                                    b2.Navigation("Abilities");
+
+                                    b2.Navigation("Stats");
+
+                                    b2.Navigation("Weapons");
+                                });
+
+                            b1.Navigation("Datasheet");
                         });
 
                     b.Navigation("Actions");
@@ -905,6 +1118,62 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("BattleLibrary.Domain.Lists.GameSystem", b =>
+                {
+                    b.OwnsMany("BattleLibrary.Domain.Lists.BattleSize", "BattleSizes", b1 =>
+                        {
+                            b1.Property<Guid>("GameSystemId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int>("Points");
+
+                            b1.HasKey("GameSystemId", "__synthesizedOrdinal");
+
+                            b1.ToTable("GameSystems");
+
+                            b1
+                                .ToJson("BattleSizes")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("GameSystemId");
+                        });
+
+                    b.OwnsMany("BattleLibrary.Domain.Lists.WeaponType", "WeaponTypes", b1 =>
+                        {
+                            b1.Property<Guid>("GameSystemId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.PrimitiveCollection<string>("Columns")
+                                .IsRequired();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.HasKey("GameSystemId", "__synthesizedOrdinal");
+
+                            b1.ToTable("GameSystems");
+
+                            b1
+                                .ToJson("WeaponTypes")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("GameSystemId");
+                        });
+
+                    b.Navigation("BattleSizes");
+
+                    b.Navigation("WeaponTypes");
+                });
+
             modelBuilder.Entity("BattleLibrary.Domain.Lists.ListEntry", b =>
                 {
                     b.HasOne("BattleLibrary.Domain.Lists.ArmyList", "ArmyList")
@@ -913,7 +1182,153 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.OwnsOne("BattleLibrary.Domain.Lists.Datasheet", "Datasheet", b1 =>
+                        {
+                            b1.Property<Guid>("ListEntryId");
+
+                            b1.PrimitiveCollection<string>("FactionKeywords")
+                                .IsRequired();
+
+                            b1.PrimitiveCollection<string>("Keywords")
+                                .IsRequired();
+
+                            b1.HasKey("ListEntryId");
+
+                            b1.ToTable("ListEntries");
+
+                            b1
+                                .ToJson("Datasheet")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ListEntryId");
+
+                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetAbility", "Abilities", b2 =>
+                                {
+                                    b2.Property<Guid>("DatasheetListEntryId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Name")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Text");
+
+                                    b2.HasKey("DatasheetListEntryId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("ListEntries");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("DatasheetListEntryId");
+                                });
+
+                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b2 =>
+                                {
+                                    b2.Property<Guid>("DatasheetListEntryId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Label")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired();
+
+                                    b2.HasKey("DatasheetListEntryId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("ListEntries");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("DatasheetListEntryId");
+                                });
+
+                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetWeapon", "Weapons", b2 =>
+                                {
+                                    b2.Property<Guid>("DatasheetListEntryId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.PrimitiveCollection<string>("Keywords")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Name")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Type")
+                                        .IsRequired();
+
+                                    b2.HasKey("DatasheetListEntryId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("ListEntries");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("DatasheetListEntryId");
+
+                                    b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b3 =>
+                                        {
+                                            b3.Property<Guid>("DatasheetWeaponDatasheetListEntryId");
+
+                                            b3.Property<int>("DatasheetWeapon__synthesizedOrdinal");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAdd();
+
+                                            b3.Property<string>("Label")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Value")
+                                                .IsRequired();
+
+                                            b3.HasKey("DatasheetWeaponDatasheetListEntryId", "DatasheetWeapon__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                            b3.ToTable("ListEntries");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("DatasheetWeaponDatasheetListEntryId", "DatasheetWeapon__synthesizedOrdinal");
+                                        });
+
+                                    b2.Navigation("Stats");
+                                });
+
+                            b1.Navigation("Abilities");
+
+                            b1.Navigation("Stats");
+
+                            b1.Navigation("Weapons");
+                        });
+
+                    b.OwnsMany("BattleLibrary.Domain.Lists.EntryEnhancement", "Enhancements", b1 =>
+                        {
+                            b1.Property<Guid>("ListEntryId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int?>("Points");
+
+                            b1.HasKey("ListEntryId", "__synthesizedOrdinal");
+
+                            b1.ToTable("ListEntries");
+
+                            b1
+                                .ToJson("Enhancements")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ListEntryId");
+                        });
+
                     b.Navigation("ArmyList");
+
+                    b.Navigation("Datasheet");
+
+                    b.Navigation("Enhancements");
                 });
 
             modelBuilder.Entity("BattleLibrary.Domain.Lists.ListForce", b =>
@@ -934,6 +1349,152 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.OwnsOne("BattleLibrary.Domain.Lists.Datasheet", "Datasheet", b1 =>
+                        {
+                            b1.Property<Guid>("LoadoutPresetId");
+
+                            b1.PrimitiveCollection<string>("FactionKeywords")
+                                .IsRequired();
+
+                            b1.PrimitiveCollection<string>("Keywords")
+                                .IsRequired();
+
+                            b1.HasKey("LoadoutPresetId");
+
+                            b1.ToTable("LoadoutPresets");
+
+                            b1
+                                .ToJson("Datasheet")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("LoadoutPresetId");
+
+                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetAbility", "Abilities", b2 =>
+                                {
+                                    b2.Property<Guid>("DatasheetLoadoutPresetId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Name")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Text");
+
+                                    b2.HasKey("DatasheetLoadoutPresetId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("LoadoutPresets");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("DatasheetLoadoutPresetId");
+                                });
+
+                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b2 =>
+                                {
+                                    b2.Property<Guid>("DatasheetLoadoutPresetId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Label")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Value")
+                                        .IsRequired();
+
+                                    b2.HasKey("DatasheetLoadoutPresetId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("LoadoutPresets");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("DatasheetLoadoutPresetId");
+                                });
+
+                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetWeapon", "Weapons", b2 =>
+                                {
+                                    b2.Property<Guid>("DatasheetLoadoutPresetId");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.PrimitiveCollection<string>("Keywords")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Name")
+                                        .IsRequired();
+
+                                    b2.Property<string>("Type")
+                                        .IsRequired();
+
+                                    b2.HasKey("DatasheetLoadoutPresetId", "__synthesizedOrdinal");
+
+                                    b2.ToTable("LoadoutPresets");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("DatasheetLoadoutPresetId");
+
+                                    b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b3 =>
+                                        {
+                                            b3.Property<Guid>("DatasheetWeaponDatasheetLoadoutPresetId");
+
+                                            b3.Property<int>("DatasheetWeapon__synthesizedOrdinal");
+
+                                            b3.Property<int>("__synthesizedOrdinal")
+                                                .ValueGeneratedOnAdd();
+
+                                            b3.Property<string>("Label")
+                                                .IsRequired();
+
+                                            b3.Property<string>("Value")
+                                                .IsRequired();
+
+                                            b3.HasKey("DatasheetWeaponDatasheetLoadoutPresetId", "DatasheetWeapon__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                            b3.ToTable("LoadoutPresets");
+
+                                            b3.WithOwner()
+                                                .HasForeignKey("DatasheetWeaponDatasheetLoadoutPresetId", "DatasheetWeapon__synthesizedOrdinal");
+                                        });
+
+                                    b2.Navigation("Stats");
+                                });
+
+                            b1.Navigation("Abilities");
+
+                            b1.Navigation("Stats");
+
+                            b1.Navigation("Weapons");
+                        });
+
+                    b.OwnsMany("BattleLibrary.Domain.Lists.EntryEnhancement", "Enhancements", b1 =>
+                        {
+                            b1.Property<Guid>("LoadoutPresetId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int?>("Points");
+
+                            b1.HasKey("LoadoutPresetId", "__synthesizedOrdinal");
+
+                            b1.ToTable("LoadoutPresets");
+
+                            b1
+                                .ToJson("Enhancements")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("LoadoutPresetId");
+                        });
+
+                    b.Navigation("Datasheet");
+
+                    b.Navigation("Enhancements");
                 });
 
             modelBuilder.Entity("BattleLibrary.Domain.OAuth.OAuthGrant", b =>

@@ -9,7 +9,7 @@ public class ArmyList : Entity
     public Guid UserId { get; set; }
     public string Name { get; set; } = string.Empty;
 
-    // One of GameSystems.Keys.
+    // A GameSystem key.
     public string GameSystemKey { get; set; } = GameSystems.Other;
 
     public string FactionName { get; set; } = string.Empty;

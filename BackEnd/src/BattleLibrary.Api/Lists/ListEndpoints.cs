@@ -66,7 +66,7 @@ public static partial class ListEndpoints
         }
 
         var list = new ArmyList { UserId = userId };
-        ApplyListFields(list, request);
+        ApplyListFields(list, request, await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct));
         list.Forces.Add(new ListForce { Name = DefaultForceName, SortOrder = 0 });
         db.ArmyLists.Add(list);
         await db.SaveChangesAsync(ct);
@@ -95,7 +95,7 @@ public static partial class ListEndpoints
         {
             return Results.NotFound();
         }
-        ApplyListFields(list, request);
+        ApplyListFields(list, request, await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct));
         return await Save(db, list, ct);
     }
 
@@ -124,8 +124,9 @@ public static partial class ListEndpoints
                 Points = e.Points,
                 ModelCount = e.ModelCount,
                 Wargear = e.Wargear,
-                Enhancement = e.Enhancement,
+                Enhancements = [.. e.Enhancements.Select(x => x.Copy())],
                 Notes = e.Notes,
+                Datasheet = e.Datasheet?.Copy(),
                 SortOrder = e.SortOrder,
                 IsWarlord = e.IsWarlord,
             });
@@ -410,10 +411,10 @@ public static partial class ListEndpoints
 
     // ---- helpers ----
 
-    private static void ApplyListFields(ArmyList list, ListFieldsRequest request)
+    private static void ApplyListFields(ArmyList list, ListFieldsRequest request, string gameSystemKey)
     {
         list.Name = Clip(request.Name, 120) ?? DefaultListName;
-        list.GameSystemKey = GameSystems.Normalize(request.GameSystemKey);
+        list.GameSystemKey = gameSystemKey;
         list.FactionName = Clip(request.FactionName, 200) ?? string.Empty;
         list.Detachment = Clip(request.Detachment, 200);
         list.PointsLimit = request.PointsLimit;
@@ -439,8 +440,9 @@ public static partial class ListEndpoints
         entry.Points = request.Points;
         entry.ModelCount = request.ModelCount;
         entry.Wargear = Clip(request.Wargear, 2000);
-        entry.Enhancement = Clip(request.Enhancement, 200);
+        entry.Enhancements = DatasheetMapper.ToDomain(request.Enhancements);
         entry.Notes = Clip(request.Notes, 2000);
+        entry.Datasheet = DatasheetMapper.ToDomain(request.Datasheet);
         return null;
     }
 
@@ -487,7 +489,7 @@ public static partial class ListEndpoints
     private static IOrderedEnumerable<ListEntry> Ordered(IEnumerable<ListEntry> entries) =>
         entries.OrderBy(e => e.SortOrder).ThenBy(e => e.CreatedAt);
 
-    internal static int Total(ArmyList list) => list.Entries.Sum(e => e.Points ?? 0);
+    internal static int Total(ArmyList list) => list.Entries.Sum(e => e.Cost);
 
     private static Task<ArmyList?> LoadOwned(BattleLibraryDbContext db, Guid id, Guid userId, CancellationToken ct) =>
         db.ArmyLists.Include(l => l.Entries).Include(l => l.Forces)
@@ -500,7 +502,8 @@ public static partial class ListEndpoints
     {
         var entries = Ordered(list.Entries)
             .Select(e => new ListEntryDto(
-                e.Id, e.ListForceId, e.Name, e.Points, e.ModelCount, e.Wargear, e.Enhancement, e.Notes,
+                e.Id, e.ListForceId, e.Name, e.Points, e.ModelCount, e.Wargear,
+                DatasheetMapper.ToDto(e.Enhancements), e.Notes, DatasheetMapper.ToDto(e.Datasheet), e.Cost,
                 e.SortOrder, e.IsWarlord, e.AttachedToEntryId))
             .ToList();
         var forces = list.Forces

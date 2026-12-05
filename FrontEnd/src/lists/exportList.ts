@@ -15,12 +15,14 @@ export function listToText(list: ArmyList): string {
   function printEntry(e: ListEntry, indent: string) {
     const meta = [
       e.modelCount != null ? `${e.modelCount} ${e.modelCount === 1 ? 'model' : 'models'}` : null,
-      e.points != null ? `${e.points} pts` : null,
+      e.points != null || e.enhancements.length > 0 ? `${e.cost} pts` : null,
     ].filter(Boolean)
     lines.push(`${indent}${e.name}${meta.length > 0 ? ` (${meta.join(', ')})` : ''}`)
     const sub = indent + '  '
     if (e.isWarlord) lines.push(`${sub}Warlord`)
-    if (e.enhancement) lines.push(`${sub}Enhancement: ${e.enhancement}`)
+    for (const x of e.enhancements) {
+      lines.push(`${sub}Enhancement: ${x.name}${x.points != null ? ` (${x.points} pts)` : ''}`)
+    }
     for (const w of (e.wargear ?? '').split('\n').map((x) => x.trim()).filter(Boolean)) {
       lines.push(`${sub}- ${w}`)
     }

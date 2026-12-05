@@ -28,19 +28,25 @@ public sealed class GameParticipantConfiguration : IEntityTypeConfiguration<Game
     {
         builder.Property(p => p.Status).HasConversion<int>();
         builder.Property(p => p.FactionName).HasMaxLength(200);
+        builder.Property(p => p.GuestName).HasMaxLength(60);
 
-        // One seat per user per session.
+        // One seat per user per session; guests (null user) are not constrained.
         builder.HasIndex(p => new { p.GameSessionId, p.UserId }).IsUnique();
         builder.HasIndex(p => p.UserId);
 
         builder.HasOne(p => p.User)
             .WithMany()
             .HasForeignKey(p => p.UserId)
+            .IsRequired(false)
             .OnDelete(DeleteBehavior.Cascade);
 
         // Per-player play state lives as JSON on the row; nested collections keep
         // their own stable ids so the API can target a single unit or action.
-        builder.OwnsMany(p => p.Units, u => u.ToJson());
+        builder.OwnsMany(p => p.Units, u =>
+        {
+            u.ToJson();
+            u.OwnsOne(x => x.Datasheet, DatasheetMapping.Nested);
+        });
         builder.OwnsMany(p => p.Actions, a => a.ToJson());
         builder.OwnsMany(p => p.Rounds, r =>
         {

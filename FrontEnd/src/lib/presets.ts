@@ -1,6 +1,7 @@
+import type { Datasheet, Enhancement } from './datasheet'
 import { send } from './lists'
 
-// Saved unit templates, reusable across the owner's lists for one game system.
+// Saved unit templates (datasheet included), reusable across the owner's lists for one game system.
 
 export interface UnitPreset {
   id: string
@@ -10,8 +11,9 @@ export interface UnitPreset {
   points: number | null
   modelCount: number | null
   wargear: string | null
-  enhancement: string | null
+  enhancements: Enhancement[]
   notes: string | null
+  datasheet: Datasheet | null
   updatedAt: string
 }
 
@@ -22,8 +24,9 @@ export interface PresetFields {
   points?: number | null
   modelCount?: number | null
   wargear?: string | null
-  enhancement?: string | null
+  enhancements?: Enhancement[]
   notes?: string | null
+  datasheet?: Datasheet | null
 }
 
 export function getPresets(system?: string): Promise<UnitPreset[]> {

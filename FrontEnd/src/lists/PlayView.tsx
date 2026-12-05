@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
-import { systemName } from '../lib/gameSystems'
+import { systemName, useGameSystems } from '../lib/gameSystems'
 import type { ArmyList, ListEntry } from '../lib/lists'
 import { OverflowMenu } from '../ui/OverflowMenu'
 import { entryTree } from './entryTree'
@@ -15,6 +15,7 @@ export function PlayView({ list, context, onClose }: { list: ArmyList; context?:
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
+  useGameSystems()
   const { sections } = useMemo(() => entryTree(list), [list])
   const multi = sections.length > 1
   const sub = [
@@ -81,13 +82,15 @@ function PlayCard({ entry }: { entry: ListEntry }) {
             <span className="pc-models"> · {entry.modelCount} models</span>
           )}
         </h4>
-        {entry.points != null && <span className="pc-pts">{entry.points} pts</span>}
+        {(entry.points != null || entry.enhancements.length > 0) && <span className="pc-pts">{entry.cost} pts</span>}
       </div>
 
-      {(entry.isWarlord || entry.enhancement) && (
+      {(entry.isWarlord || entry.enhancements.length > 0) && (
         <div className="pc-badges">
           {entry.isWarlord && <span className="badge-warlord">★ Warlord</span>}
-          {entry.enhancement && <span className="badge-enh">{entry.enhancement}</span>}
+          {entry.enhancements.map((x, i) => (
+            <span className="badge-enh" key={i}>{x.name}</span>
+          ))}
         </div>
       )}
 

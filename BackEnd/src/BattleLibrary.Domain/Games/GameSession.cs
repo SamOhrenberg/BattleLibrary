@@ -1,8 +1,9 @@
 using BattleLibrary.Domain.Common;
+using BattleLibrary.Domain.Lists;
 
 namespace BattleLibrary.Domain.Games;
 
-// A live, multiplayer game session (up to 4 players). Distinct from the simple
+// A live, multiplayer game session. Distinct from the simple
 // Game history log: this is the shared, round-by-round board players drive in
 // real time, and it writes Game history rows for each player when it finishes.
 public class GameSession : Entity
@@ -12,8 +13,8 @@ public class GameSession : Entity
     public string GameSystemKey { get; set; } = string.Empty;
     public int? PointsLimit { get; set; }
 
-    // Battle size (Incursion / Strike Force / Onslaught); null for a custom or
-    // point-less game. Sets the points cap and filters the lists players can bring.
+    // One of the game system's battle sizes, which set the points cap; null for
+    // a custom or point-less game.
     public string? BattleSize { get; set; }
 
     // CP each player begins the game with. CP gained is tracked per round; CP
@@ -23,8 +24,31 @@ public class GameSession : Entity
     public GameSessionStatus Status { get; set; } = GameSessionStatus.Setup;
     public int CurrentRound { get; set; }
 
+    // Round structure copied from the game system, so later edits to the system
+    // don't change a game already under way.
+    public List<string> Phases { get; set; } = [];
+    public bool PerPlayerTurns { get; set; }
+    public int MaxRounds { get; set; } = GameSystems.DefaultRounds;
+
+    // Position within the current round (see GamePhases); both reset each round.
+    public int CurrentTurn { get; set; }
+    public int CurrentPhase { get; set; }
+
+    // Copies a system's key and round structure; null clears to a round-only game.
+    public void UseSystem(GameSystem? system)
+    {
+        GameSystemKey = system?.Key ?? string.Empty;
+        Phases = [.. system?.Phases ?? []];
+        PerPlayerTurns = system?.PerPlayerTurns ?? false;
+        MaxRounds = system?.Rounds ?? GameSystems.DefaultRounds;
+    }
+
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? FinishedAt { get; set; }
 
     public List<GameParticipant> Participants { get; set; } = [];
+
+    // Players drive their own seat; the host also drives every guest seat.
+    public bool CanControl(GameParticipant participant, Guid userId) =>
+        participant.UserId == userId || (participant.IsGuest && CreatedByUserId == userId);
 }

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using BattleLibrary.Api.Lists;
 using BattleLibrary.Domain.Games;
 using BattleLibrary.Domain.Lists;
 using BattleLibrary.Infrastructure.Persistence;
@@ -171,7 +172,7 @@ public static class GameEndpoints
 
         // Optional link to one of the owner's own lists; defaults faction/system.
         string? playerFaction = Clean(request.PlayerFactionName, 200);
-        string gameSystemKey = Clean(request.GameSystemKey, 100) is { } key ? GameSystems.Normalize(key) : string.Empty;
+        string gameSystemKey = Clean(request.GameSystemKey, 100) is { } key ? await GameSystemEndpoints.NormalizeKey(db, key, ct) : string.Empty;
         Guid? playerListId = null;
         if (request.PlayerListId is { } listId)
         {

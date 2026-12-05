@@ -1,4 +1,5 @@
 import { ApiError, authFetch } from './api'
+import type { GameSystem } from './gameSystems'
 
 // Site-admin API (registration toggle + invites). All calls require an admin
 // session; the server authorizes by the admin flag on the user.
@@ -48,6 +49,19 @@ async function send<T>(path: string, method: string, body?: unknown): Promise<T>
   }
   if (res.status === 204) return undefined as T
   return res.json() as Promise<T>
+}
+
+// The key is ignored on save; a new system's key comes from its name.
+export function createGameSystem(system: GameSystem): Promise<GameSystem> {
+  return send<GameSystem>('/api/admin/game-systems', 'POST', system)
+}
+
+export function updateGameSystem(key: string, system: GameSystem): Promise<GameSystem> {
+  return send<GameSystem>(`/api/admin/game-systems/${encodeURIComponent(key)}`, 'PUT', system)
+}
+
+export function deleteGameSystem(key: string): Promise<void> {
+  return send<void>(`/api/admin/game-systems/${encodeURIComponent(key)}`, 'DELETE')
 }
 
 export function getAdminSettings(): Promise<AdminSettings> {

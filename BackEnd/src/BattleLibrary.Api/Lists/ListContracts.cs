@@ -24,9 +24,27 @@ public sealed record EntryFieldsRequest(
     int? Points = null,
     int? ModelCount = null,
     string? Wargear = null,
-    string? Enhancement = null,
+    IReadOnlyList<EnhancementDto>? Enhancements = null,
     string? Notes = null,
-    Guid? ForceId = null);
+    Guid? ForceId = null,
+    DatasheetDto? Datasheet = null);
+
+public sealed record EnhancementDto(string Name, int? Points = null);
+
+public sealed record StatDto(string Label, string Value);
+
+public sealed record WeaponDto(
+    string Name, string? Type = null, IReadOnlyList<StatDto>? Stats = null, IReadOnlyList<string>? Keywords = null);
+
+public sealed record AbilityDto(string Name, string? Text = null);
+
+// The same shape is read and written; null lists count as empty.
+public sealed record DatasheetDto(
+    IReadOnlyList<StatDto>? Stats = null,
+    IReadOnlyList<WeaponDto>? Weapons = null,
+    IReadOnlyList<AbilityDto>? Abilities = null,
+    IReadOnlyList<string>? Keywords = null,
+    IReadOnlyList<string>? FactionKeywords = null);
 
 public sealed record ForceFieldsRequest(string? Name);
 
@@ -42,8 +60,9 @@ public sealed record PresetFieldsRequest(
     int? Points = null,
     int? ModelCount = null,
     string? Wargear = null,
-    string? Enhancement = null,
-    string? Notes = null);
+    IReadOnlyList<EnhancementDto>? Enhancements = null,
+    string? Notes = null,
+    DatasheetDto? Datasheet = null);
 
 public sealed record LoadoutPresetDto(
     Guid Id,
@@ -53,8 +72,9 @@ public sealed record LoadoutPresetDto(
     int? Points,
     int? ModelCount,
     string? Wargear,
-    string? Enhancement,
+    IReadOnlyList<EnhancementDto> Enhancements,
     string? Notes,
+    DatasheetDto? Datasheet,
     DateTimeOffset UpdatedAt);
 
 public sealed record ListEntryDto(
@@ -64,8 +84,11 @@ public sealed record ListEntryDto(
     int? Points,
     int? ModelCount,
     string? Wargear,
-    string? Enhancement,
+    IReadOnlyList<EnhancementDto> Enhancements,
     string? Notes,
+    DatasheetDto? Datasheet,
+    // Points plus enhancement points.
+    int Cost,
     int SortOrder,
     bool IsWarlord,
     Guid? AttachedToEntryId);
