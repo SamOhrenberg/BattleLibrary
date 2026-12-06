@@ -22,6 +22,7 @@ import {
   removeParticipant,
   respondToSession,
   setSessionList,
+  setSessionOptions,
   setSessionRound,
   startSession,
   stepSession,
@@ -222,6 +223,8 @@ function SetupView({
             ))}
         </ul>
       </div>
+
+      <GameOptions session={session} act={act} />
 
       {me?.status === 'Invited' && (
         <div className="invite-actions">
@@ -642,7 +645,9 @@ function ActiveView({
         )}
       </div>
 
-      {session.phases.length > 0 && <PhaseBar session={session} act={act} />}
+      <GameOptions session={session} act={act} />
+
+      {session.trackPhases && session.phases.length > 0 && <PhaseBar session={session} act={act} />}
 
       <Scoreboard session={session} />
 
@@ -732,6 +737,62 @@ function ActiveView({
   )
 }
 
+// Who goes first, and whether phases are tracked. The host changes them at any
+// time, e.g. for a new roll-off each round; everyone else sees who goes first.
+function GameOptions({
+  session,
+  act,
+}: {
+  session: GameSession
+  act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
+}) {
+  const order = session.turnOrder
+    .map((id) => session.participants.find((p) => p.id === id))
+    .filter((p): p is SessionParticipant => p != null)
+  const first = order[0]
+  const canPhase = session.isHost && session.phases.length > 0
+  if (order.length < 2 && !canPhase) return null
+  if (!session.isHost) {
+    return <p className="game-first-note">{first.isMe ? 'You go first' : `${first.username} goes first`}</p>
+  }
+  const seats = [...order].sort((a, b) => a.seat - b.seat)
+  return (
+    <div className="game-options">
+      {order.length >= 2 && (
+        <div className="first-picker" role="radiogroup" aria-label="Goes first">
+          <span className="cell-label">Goes first</span>
+          <div className="first-chips">
+            {seats.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={p.id === first.id}
+                className={`seat-chip ${p.id === first.id ? 'active' : ''}`}
+                onClick={() => {
+                  if (p.id !== first.id) void act(() => setSessionOptions(session.id, { firstParticipantId: p.id }))
+                }}
+              >
+                {p.isMe ? 'You' : p.username}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {canPhase && (
+        <label className="game-check">
+          <input
+            type="checkbox"
+            checked={session.trackPhases}
+            onChange={(e) => void act(() => setSessionOptions(session.id, { trackPhases: e.target.checked }))}
+          />
+          Track phases
+        </label>
+      )}
+    </div>
+  )
+}
+
 // Where the round is: whose turn, which phase. The host steps through it; at the
 // round's last phase the forward button starts the next round.
 function PhaseBar({
@@ -741,9 +802,9 @@ function PhaseBar({
   session: GameSession
   act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
 }) {
-  const order = session.participants.filter((p) => p.status === 'Accepted').sort((a, b) => a.seat - b.seat)
-  const turnIndex = order.findIndex((p) => p.id === session.turnParticipantId)
-  const turnPlayer = turnIndex >= 0 ? order[turnIndex] : null
+  const order = session.turnOrder
+  const turnIndex = order.findIndex((id) => id === session.turnParticipantId)
+  const turnPlayer = session.participants.find((p) => p.id === session.turnParticipantId) ?? null
   const lastPhase = session.currentPhase >= session.phases.length - 1
   const lastTurn = !session.perPlayerTurns || turnIndex >= order.length - 1
   const isFirst = session.currentPhase === 0 && (!session.perPlayerTurns || turnIndex <= 0)

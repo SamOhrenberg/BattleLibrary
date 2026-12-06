@@ -30,6 +30,12 @@ public class GameSession : Entity
     public bool PerPlayerTurns { get; set; }
     public int MaxRounds { get; set; } = GameSystems.DefaultRounds;
 
+    // Off tracks the game by round only, even when the system has phases.
+    public bool TrackPhases { get; set; }
+
+    // Who takes the first turn; null, or a player no longer in the game, means seat order.
+    public Guid? FirstParticipantId { get; set; }
+
     // Position within the current round (see GamePhases); both reset each round.
     public int CurrentTurn { get; set; }
     public int CurrentPhase { get; set; }
@@ -47,6 +53,14 @@ public class GameSession : Entity
     public DateTimeOffset? FinishedAt { get; set; }
 
     public List<GameParticipant> Participants { get; set; } = [];
+
+    // Players in turn order: seat order, starting from whoever goes first.
+    public List<GameParticipant> TurnOrder()
+    {
+        var seated = Participants.Where(p => p.Status == ParticipantStatus.Accepted).OrderBy(p => p.Seat).ToList();
+        var first = seated.FindIndex(p => p.Id == FirstParticipantId);
+        return first <= 0 ? seated : [.. seated.Skip(first), .. seated.Take(first)];
+    }
 
     // Players drive their own seat; the host also drives every guest seat.
     public bool CanControl(GameParticipant participant, Guid userId) =>

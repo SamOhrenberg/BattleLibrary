@@ -371,6 +371,9 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("FirstParticipantId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("GameSystemKey")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -401,6 +404,9 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("TrackPhases")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 

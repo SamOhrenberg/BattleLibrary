@@ -45,7 +45,8 @@ It is self-hosted: run it on your own server with Docker Compose (see
 - **Friends and profiles:** username search, friend requests, public or private
   profiles.
 - **Game tracking:** log a finished game, or run a live session with
-  real-time scoring, CP, kills, and phase-by-phase rounds, then review your
+  real-time scoring, CP, kills, a choice of who goes first, and optional
+  phase-by-phase rounds, then review your
   history and win rate. Invite friends, or add guests and run the whole game
   from one device. Lists are optional: units can be typed in as play happens.
 - **AI assistant access (MCP):** connect Claude or another MCP client to read

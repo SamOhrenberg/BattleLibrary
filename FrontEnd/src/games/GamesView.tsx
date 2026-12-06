@@ -140,6 +140,7 @@ function CreateSessionForm({ onCreated, onCancel }: { onCreated: (id: string) =>
   const [battleSize, setBattleSize] = useState(() => defaultBattleSize(system))
   const [limit, setLimit] = useState('2000')
   const [startingCp, setStartingCp] = useState('0')
+  const [trackPhases, setTrackPhases] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -164,6 +165,7 @@ function CreateSessionForm({ onCreated, onCancel }: { onCreated: (id: string) =>
         battleSize: pointless || custom ? null : battleSize,
         pointsLimit: pointless ? null : custom ? (Number.isNaN(parsed as number) ? null : parsed) : null,
         startingCp: pointless ? 0 : Number(startingCp) || 0,
+        trackPhases: trackPhases && system.phases.length > 0,
       })
       onCreated(session.id)
     } catch (err) {
@@ -216,6 +218,12 @@ function CreateSessionForm({ onCreated, onCancel }: { onCreated: (id: string) =>
         <label>
           Starting Command Points (CP)
           <input inputMode="numeric" enterKeyHint="done" value={startingCp} onChange={(e) => setStartingCp(e.target.value.replace(/[^0-9]/g, ''))} placeholder="0" />
+        </label>
+      )}
+      {system.phases.length > 0 && (
+        <label className="game-check">
+          <input type="checkbox" checked={trackPhases} onChange={(e) => setTrackPhases(e.target.checked)} />
+          Track phases ({system.phases.join(', ')})
         </label>
       )}
       {error && <p className="builder-error">{error}</p>}

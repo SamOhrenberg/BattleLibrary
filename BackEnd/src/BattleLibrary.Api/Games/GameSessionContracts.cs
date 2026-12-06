@@ -4,7 +4,11 @@ namespace BattleLibrary.Api.Games;
 
 // ---- Requests ----
 
-public sealed record CreateSessionRequest(string? Name, string? GameSystemKey, int? PointsLimit, string? BattleSize, int? StartingCp);
+public sealed record CreateSessionRequest(
+    string? Name, string? GameSystemKey, int? PointsLimit, string? BattleSize, int? StartingCp, bool TrackPhases = false);
+
+// Null fields stay as they are.
+public sealed record SessionOptionsRequest(Guid? FirstParticipantId = null, bool? TrackPhases = null);
 
 public sealed record InviteRequest(string Username);
 
@@ -108,12 +112,16 @@ public sealed record SessionDto(
     // The standard battle-round count this game runs to. The host advances up to
     // this cap and can finish earlier to end the game short.
     int MaxRounds,
-    // Phases of a round for this system (empty = round-only), and the current
-    // position: whose turn (null when the round is not split into player turns) and phase.
+    // Phases of a round for this system (empty = round-only), whether the host
+    // tracks them, and the current position: whose turn (null when phases are not
+    // tracked or the round is not split into player turns) and phase.
     IReadOnlyList<string> Phases,
     bool PerPlayerTurns,
+    bool TrackPhases,
     int CurrentPhase,
     Guid? TurnParticipantId,
+    // Accepted players in turn order; the first goes first.
+    IReadOnlyList<Guid> TurnOrder,
     Guid CreatedByUserId,
     bool IsHost,
     int MaxParticipants,

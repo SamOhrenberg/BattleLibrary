@@ -810,6 +810,42 @@
   color: var(--accent-ink);
   border-color: var(--accent);
 }
+/* Who goes first and the phase switch. */
+.game-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.first-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.first-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.first-chips .seat-chip { min-height: 38px; }
+.game-first-note { margin: 0; color: var(--muted); font-weight: 600; }
+.game-check,
+.create-form .game-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--fg);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.game-check input,
+.create-form .game-check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+
 /* Phase tracker: whose turn and which phase of the round. */
 .phase-bar {
   display: grid;

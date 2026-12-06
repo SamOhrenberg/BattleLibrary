@@ -76,4 +76,33 @@ public class GameSystemTests
         Assert.Empty(session.Phases);
         Assert.False(session.PerPlayerTurns);
     }
+
+    [Fact]
+    public void Untracked_phases_leave_a_round_only_structure()
+    {
+        var session = new GameSession { Phases = ["Command", "Movement"], PerPlayerTurns = true };
+        Assert.Empty(GamePhases.For(session).Phases);
+
+        session.TrackPhases = true;
+        Assert.Equal(["Command", "Movement"], GamePhases.For(session).Phases);
+    }
+
+    [Fact]
+    public void Turn_order_keeps_seat_order_starting_from_the_first_player()
+    {
+        var session = new GameSession();
+        var players = Enumerable.Range(0, 3)
+            .Select(seat => new GameParticipant { Seat = seat, Status = ParticipantStatus.Accepted })
+            .ToList();
+        var gone = new GameParticipant { Seat = 3, Status = ParticipantStatus.Left };
+        session.Participants.AddRange([players[2], gone, players[0], players[1]]);
+
+        Assert.Equal([players[0], players[1], players[2]], session.TurnOrder());
+
+        session.FirstParticipantId = players[1].Id;
+        Assert.Equal([players[1], players[2], players[0]], session.TurnOrder());
+
+        session.FirstParticipantId = gone.Id;
+        Assert.Equal([players[0], players[1], players[2]], session.TurnOrder());
+    }
 }

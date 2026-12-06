@@ -36,6 +36,7 @@ public static class GameSessionEndpoints
         group.MapPost("/{id:guid}/start", Start);
         group.MapPost("/{id:guid}/advance", Advance);
         group.MapPost("/{id:guid}/step", Step);
+        group.MapPut("/{id:guid}/options", SetOptions);
         group.MapPut("/{id:guid}/rounds/{round:int}", SetRound);
         group.MapPut("/{id:guid}/units/{unitId:guid}", UpdateUnit);
         group.MapPost("/{id:guid}/actions", LogAction);
@@ -114,6 +115,7 @@ public static class GameSessionEndpoints
             BattleSize = size?.Name,
             PointsLimit = pointsLimit,
             StartingCp = Math.Max(0, request.StartingCp ?? 0),
+            TrackPhases = request.TrackPhases,
         };
         if (system is not null)
         {
@@ -520,7 +522,7 @@ public static class GameSessionEndpoints
             return Problem("phase", "This game is tracked by round only.");
         }
         var at = new PhasePosition(session.CurrentTurn, session.CurrentPhase);
-        if (GamePhases.Step(structure, TurnOrder(session).Count, at, request.Forward) is not { } next)
+        if (GamePhases.Step(structure, session.TurnOrder().Count, at, request.Forward) is not { } next)
         {
             return Problem("phase", request.Forward
                 ? "That was the last phase of the round. Start the next round instead."
@@ -528,6 +530,42 @@ public static class GameSessionEndpoints
         }
         session.CurrentTurn = next.Turn;
         session.CurrentPhase = next.Phase;
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Host-only, before or during play: who goes first and whether phases are tracked.
+    // Only the fields given change.
+    private static async Task<IResult> SetOptions(
+        Guid id, SessionOptionsRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        if (session is null || session.CreatedByUserId != me)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "This game is over.");
+        }
+        if (request.FirstParticipantId is { } first)
+        {
+            if (!session.Participants.Any(p => p.Id == first && p.Status == ParticipantStatus.Accepted))
+            {
+                return Problem("firstParticipantId", "Pick a player in this game.");
+            }
+            session.FirstParticipantId = first;
+        }
+        if (request.TrackPhases is { } track)
+        {
+            session.TrackPhases = track;
+        }
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -910,10 +948,6 @@ public static class GameSessionEndpoints
         }
     }
 
-    // Players in the order they take turns within a round.
-    private static List<GameParticipant> TurnOrder(GameSession s) =>
-        [.. s.Participants.Where(p => p.Status == ParticipantStatus.Accepted).OrderBy(p => p.Seat)];
-
     private static string? CurrentPhaseName(GameSession s)
     {
         var phases = GamePhases.For(s).Phases;
@@ -951,13 +985,14 @@ public static class GameSessionEndpoints
             .Select(p => ToParticipant(s, p, me))
             .ToList();
         var structure = GamePhases.For(s);
-        var order = TurnOrder(s);
+        var order = s.TurnOrder();
         Guid? turnParticipantId = s.Status == GameSessionStatus.Active && structure.PerPlayerTurns && order.Count > 0
             ? order[Math.Clamp(s.CurrentTurn, 0, order.Count - 1)].Id
             : null;
         return new SessionDto(
             s.Id, s.Name, s.GameSystemKey, s.PointsLimit, s.BattleSize, s.StartingCp, s.Status.ToString(), s.CurrentRound,
-            s.MaxRounds, structure.Phases, structure.PerPlayerTurns, s.CurrentPhase, turnParticipantId,
+            s.MaxRounds, s.Phases, s.PerPlayerTurns, s.TrackPhases, s.CurrentPhase, turnParticipantId,
+            [.. order.Select(p => p.Id)],
             s.CreatedByUserId, s.CreatedByUserId == me, MaxParticipants,
             s.StartedAt, s.FinishedAt, participants);
     }

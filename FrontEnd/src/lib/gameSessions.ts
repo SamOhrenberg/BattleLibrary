@@ -86,12 +86,16 @@ export interface GameSession {
   // The standard battle-round count this game runs to (4 for Kill Team, 5 for
   // 40k). The host advances up to this cap and can finish earlier to end short.
   maxRounds: number
-  // Phases of a round for this system (empty: round-only) and where the game is.
-  // turnParticipantId is whose turn it is, or null when players don't take turns.
+  // Phases of a round for this system (empty: round-only), whether the host
+  // tracks them, and where the game is. turnParticipantId is whose turn it is,
+  // or null when phases aren't tracked or players don't take turns.
   phases: string[]
   perPlayerTurns: boolean
+  trackPhases: boolean
   currentPhase: number
   turnParticipantId: string | null
+  // Accepted players in turn order; the first goes first.
+  turnOrder: string[]
   createdByUserId: string
   isHost: boolean
   maxParticipants: number
@@ -140,6 +144,7 @@ export const createSession = (body: {
   pointsLimit: number | null
   battleSize: string | null
   startingCp: number
+  trackPhases: boolean
 }) => send<GameSession>(base, 'POST', body)
 
 export const inviteToSession = (id: string, username: string) =>
@@ -165,6 +170,10 @@ export const removeParticipant = (id: string, participantId: string) =>
 export const startSession = (id: string) => send<GameSession>(`${base}/${id}/start`, 'POST')
 
 export const advanceSession = (id: string) => send<GameSession>(`${base}/${id}/advance`, 'POST')
+
+// Host-only, before or during play; omitted fields stay as they are.
+export const setSessionOptions = (id: string, options: { firstParticipantId?: string; trackPhases?: boolean }) =>
+  send<GameSession>(`${base}/${id}/options`, 'PUT', options)
 
 // Host-only: one phase forward or back within the current round.
 export const stepSession = (id: string, forward: boolean) =>

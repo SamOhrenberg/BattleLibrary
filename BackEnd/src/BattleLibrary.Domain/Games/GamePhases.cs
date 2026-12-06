@@ -12,7 +12,8 @@ public readonly record struct PhasePosition(int Turn, int Phase);
 
 public static class GamePhases
 {
-    public static PhaseStructure For(GameSession session) => new(session.Phases, session.PerPlayerTurns);
+    public static PhaseStructure For(GameSession session) =>
+        session.TrackPhases ? new(session.Phases, session.PerPlayerTurns) : PhaseStructure.None;
 
     // The next or previous position within a round, or null at the round's edge.
     // Player turns only advance when the system gives each player a turn.
