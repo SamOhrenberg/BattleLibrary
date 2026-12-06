@@ -26,6 +26,8 @@ public class GameParticipant : Entity
     // are snapshotted from it, so a later list edit/delete does not change play.
     public Guid? ArmyListId { get; set; }
     public string? FactionName { get; set; }
+    // The player's own mission; players can have different ones.
+    public string? Mission { get; set; }
 
     public List<GameUnit> Units { get; set; } = [];
 
@@ -34,6 +36,18 @@ public class GameParticipant : Entity
 
     public List<GameRoundRecord> Rounds { get; set; } = [];
     public List<GameAction> Actions { get; set; } = [];
+
+    // The record for a round, added when missing.
+    public GameRoundRecord Round(int number)
+    {
+        var record = Rounds.FirstOrDefault(r => r.RoundNumber == number);
+        if (record is null)
+        {
+            record = new GameRoundRecord { RoundNumber = number };
+            Rounds.Add(record);
+        }
+        return record;
+    }
 }
 
 // A unit on the board with a model counter. Destroyed is set when models hit 0.
@@ -61,26 +75,51 @@ public class GameUnit
 public class GameRoundRecord
 {
     public int RoundNumber { get; set; }
+    // The round's primary total: the sum of Primaries when the player splits it up.
     public int PrimaryScore { get; set; }
-    public int CpGained { get; set; }
-    public int CpSpent { get; set; }
-    public List<SecondaryEntry> Secondaries { get; set; } = [];
+    public List<ScoreLine> Primaries { get; set; } = [];
+    public List<TurnCp> Turns { get; set; } = [];
+    public List<ScoreLine> Secondaries { get; set; } = [];
+
+    // The CP entry for a turn, added when missing.
+    public TurnCp Turn(Guid? turnOf)
+    {
+        var turn = Turns.FirstOrDefault(t => t.TurnOf == turnOf);
+        if (turn is null)
+        {
+            turn = new TurnCp { TurnOf = turnOf };
+            Turns.Add(turn);
+        }
+        return turn;
+    }
 }
 
-public class SecondaryEntry
+// CP gained and lost in one turn of a round. TurnOf is the player whose turn it
+// was; null for a round not split into player turns.
+public class TurnCp
+{
+    public Guid? TurnOf { get; set; }
+    public int Gained { get; set; }
+    public int Lost { get; set; }
+}
+
+// A named source of points in a round: a primary scoring line or a secondary.
+public class ScoreLine
 {
     public string Name { get; set; } = string.Empty;
     public int Score { get; set; }
 }
 
 // A logged ability or stratagem use. Stratagem text is user-entered (no GW
-// rules data is ingested); CpCost is informational.
+// rules data is ingested); CpCost is added to CP lost in the turn it was logged.
 public class GameAction
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public int RoundNumber { get; set; }
     // The phase the game was in when logged; null for round-only games.
     public string? Phase { get; set; }
+    // Whose turn it was when logged; null when players don't take turns.
+    public Guid? TurnOf { get; set; }
     public GameActionKind Kind { get; set; }
     public string Name { get; set; } = string.Empty;
     public int? CpCost { get; set; }

@@ -21,18 +21,26 @@ public sealed record AddUnitRequest(string Name, int? Models, int? Points, Guid?
 
 public sealed record SetFactionRequest(string? FactionName, Guid? ParticipantId = null);
 
+public sealed record SetMissionRequest(string? Mission, Guid? ParticipantId = null);
+
 // ParticipantId targets a guest seat the host drives; omitted means the caller's own seat.
 public sealed record SetListRequest(Guid? ListId, Guid? ParticipantId = null);
 
 public sealed record UpdateUnitRequest(int? StartingModels, int? CurrentModels, bool? Destroyed);
 
-public sealed record SecondaryInput(string Name, int Score);
+public sealed record ScoreLineInput(string Name, int Score);
 
+// CP for one turn of the round; TurnOf is whose turn, null for the whole round.
+public sealed record TurnCpInput(Guid? TurnOf, int Gained, int Lost);
+
+// Turns and Primaries replace the round's when given; null leaves them as they
+// are. With any primary lines, their sum is the primary score.
 public sealed record RoundScoreRequest(
     int PrimaryScore,
-    int CpGained,
-    IReadOnlyList<SecondaryInput>? Secondaries,
-    Guid? ParticipantId = null);
+    IReadOnlyList<TurnCpInput>? Turns,
+    IReadOnlyList<ScoreLineInput>? Secondaries,
+    Guid? ParticipantId = null,
+    IReadOnlyList<ScoreLineInput>? Primaries = null);
 
 public sealed record LogActionRequest(
     int? RoundNumber, string Kind, string Name, int? CpCost, string? Note, Guid? ParticipantId = null);
@@ -65,20 +73,25 @@ public sealed record UnitDto(
     DatasheetDto? Datasheet,
     IReadOnlyList<EnhancementDto> Enhancements);
 
-public sealed record SecondaryDto(string Name, int Score);
+public sealed record ScoreLineDto(string Name, int Score);
+
+public sealed record TurnCpDto(Guid? TurnOf, int Gained, int Lost);
 
 public sealed record RoundDto(
     int RoundNumber,
     int PrimaryScore,
+    IReadOnlyList<ScoreLineDto> Primaries,
     int CpGained,
-    int CpSpent,
-    IReadOnlyList<SecondaryDto> Secondaries,
+    int CpLost,
+    IReadOnlyList<TurnCpDto> Turns,
+    IReadOnlyList<ScoreLineDto> Secondaries,
     int SecondaryTotal,
     int RoundTotal);
 
 public sealed record StepRequest(bool Forward);
 
-public sealed record ActionDto(Guid Id, int RoundNumber, string? Phase, string Kind, string Name, int? CpCost, string? Note);
+public sealed record ActionDto(
+    Guid Id, int RoundNumber, string? Phase, Guid? TurnOf, string Kind, string Name, int? CpCost, string? Note);
 
 public sealed record ParticipantDto(
     Guid Id,
@@ -88,6 +101,7 @@ public sealed record ParticipantDto(
     int Seat,
     Guid? ArmyListId,
     string? FactionName,
+    string? Mission,
     bool IsMe,
     bool IsGuest,
     bool CanEdit,
@@ -113,8 +127,8 @@ public sealed record SessionDto(
     // this cap and can finish earlier to end the game short.
     int MaxRounds,
     // Phases of a round for this system (empty = round-only), whether the host
-    // tracks them, and the current position: whose turn (null when phases are not
-    // tracked or the round is not split into player turns) and phase.
+    // tracks them, and the current position: whose turn (null when the round is
+    // not split into player turns) and phase.
     IReadOnlyList<string> Phases,
     bool PerPlayerTurns,
     bool TrackPhases,

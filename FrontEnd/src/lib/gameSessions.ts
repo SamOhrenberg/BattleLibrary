@@ -24,17 +24,29 @@ export interface SessionUnit {
   enhancements: Enhancement[]
 }
 
-export interface SessionSecondary {
+// A named source of points: a primary scoring line or a secondary.
+export interface ScoreLine {
   name: string
   score: number
 }
 
+// CP in one turn of a round; turnOf is whose turn, null for the whole round.
+export interface TurnCp {
+  turnOf: string | null
+  gained: number
+  lost: number
+}
+
 export interface SessionRound {
   roundNumber: number
+  // The sum of primaries when the player splits the primary score into lines.
   primaryScore: number
+  primaries: ScoreLine[]
+  // Totals of the round's turns. CP lost includes logged stratagem costs.
   cpGained: number
-  cpSpent: number
-  secondaries: SessionSecondary[]
+  cpLost: number
+  turns: TurnCp[]
+  secondaries: ScoreLine[]
   secondaryTotal: number
   roundTotal: number
 }
@@ -44,6 +56,8 @@ export interface SessionAction {
   roundNumber: number
   // The phase the game was in when logged; null for round-only games.
   phase: string | null
+  // Whose turn it was when logged; null when players don't take turns.
+  turnOf: string | null
   kind: ActionKind
   name: string
   cpCost: number | null
@@ -59,6 +73,7 @@ export interface SessionParticipant {
   seat: number
   armyListId: string | null
   factionName: string | null
+  mission: string | null
   isMe: boolean
   isGuest: boolean
   // True for the caller's own seat, and for every guest seat when the caller hosts.
@@ -88,7 +103,7 @@ export interface GameSession {
   maxRounds: number
   // Phases of a round for this system (empty: round-only), whether the host
   // tracks them, and where the game is. turnParticipantId is whose turn it is,
-  // or null when phases aren't tracked or players don't take turns.
+  // or null when players don't take turns.
   phases: string[]
   perPlayerTurns: boolean
   trackPhases: boolean
@@ -182,7 +197,13 @@ export const stepSession = (id: string, forward: boolean) =>
 export const setSessionRound = (
   id: string,
   round: number,
-  body: { primaryScore: number; cpGained: number; secondaries: SessionSecondary[]; participantId?: string },
+  body: {
+    primaryScore: number
+    primaries: ScoreLine[]
+    turns: TurnCp[]
+    secondaries: ScoreLine[]
+    participantId?: string
+  },
 ) => send<GameSession>(`${base}/${id}/rounds/${round}`, 'PUT', body)
 
 export const updateSessionUnit = (
@@ -214,6 +235,9 @@ export const removeSessionUnit = (id: string, unitId: string) =>
 
 export const setSessionFaction = (id: string, factionName: string | null, participantId?: string) =>
   send<GameSession>(`${base}/${id}/faction`, 'PUT', { factionName, participantId })
+
+export const setSessionMission = (id: string, mission: string | null, participantId?: string) =>
+  send<GameSession>(`${base}/${id}/mission`, 'PUT', { mission, participantId })
 
 export const deleteSessionAction = (id: string, actionId: string) =>
   send<GameSession>(`${base}/${id}/actions/${actionId}`, 'DELETE')

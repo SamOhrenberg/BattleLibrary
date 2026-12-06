@@ -28,6 +28,7 @@ public sealed class GameParticipantConfiguration : IEntityTypeConfiguration<Game
     {
         builder.Property(p => p.Status).HasConversion<int>();
         builder.Property(p => p.FactionName).HasMaxLength(200);
+        builder.Property(p => p.Mission).HasMaxLength(120);
         builder.Property(p => p.GuestName).HasMaxLength(60);
 
         // One seat per user per session; guests (null user) are not constrained.
@@ -53,7 +54,9 @@ public sealed class GameParticipantConfiguration : IEntityTypeConfiguration<Game
         builder.OwnsMany(p => p.Rounds, r =>
         {
             r.ToJson();
+            r.OwnsMany(x => x.Primaries);
             r.OwnsMany(x => x.Secondaries);
+            r.OwnsMany(x => x.Turns);
         });
     }
 }

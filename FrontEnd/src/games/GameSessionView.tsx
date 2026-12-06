@@ -12,6 +12,7 @@ import {
   addSessionUnit,
   removeSessionUnit,
   setSessionFaction,
+  setSessionMission,
   advanceSession,
   deleteSessionAction,
   finishSession,
@@ -30,6 +31,8 @@ import {
   type ActionKind,
   type GameSession,
   type SessionParticipant,
+  type ScoreLine,
+  type TurnCp,
 } from '../lib/gameSessions'
 import './games.css'
 
@@ -325,6 +328,14 @@ function ArmyPicker({
           onSave={(v) => act(() => setSessionFaction(session.id, v || null, target))}
         />
       )}
+      <FactionField
+        key={`mission-${seat.mission ?? ''}`}
+        initial={seat.mission ?? ''}
+        label={seat.isMe ? 'Your mission' : `${seat.username}'s mission`}
+        placeholder="Mission (optional)"
+        maxLength={120}
+        onSave={(v) => act(() => setSessionMission(session.id, v || null, target))}
+      />
       {seat.units.length > 0 && (
         <>
           {seat.armyListId && <p className="empty-note left">Models default to the list. You can bring fewer, not more.</p>}
@@ -613,7 +624,8 @@ function ActiveView({
     const r = seat.rounds.find((x) => x.roundNumber === n)
     return {
       primaryScore: r?.primaryScore ?? 0,
-      cpGained: r?.cpGained ?? 0,
+      primaries: (r?.primaries ?? []).map((s) => ({ name: s.name, score: s.score })),
+      turns: (r?.turns ?? []).map((t) => ({ ...t })),
       secondaries: (r?.secondaries ?? []).map((s) => ({ name: s.name, score: s.score })),
     }
   }
@@ -622,6 +634,21 @@ function ActiveView({
 
   const current = payload(round)
   const myRound = seat.rounds.find((r) => r.roundNumber === round)
+  const setTurn = (turnOf: string | null, patch: Partial<TurnCp>) => {
+    const others = current.turns.filter((t) => t.turnOf !== turnOf)
+    const was = current.turns.find((t) => t.turnOf === turnOf) ?? { turnOf, gained: 0, lost: 0 }
+    commit(round, { ...current, turns: [...others, { ...was, ...patch }] })
+  }
+  // The primary score is the sum of its lines whenever there are any.
+  const setPrimaries = (primaries: ScoreLine[]) =>
+    commit(round, { ...current, primaries, primaryScore: primaries.reduce((sum, p) => sum + p.score, 0) })
+  // Lines from the seat's other rounds, offered for one tap.
+  const usedPrimaries = [
+    ...new Set(seat.rounds.filter((r) => r.roundNumber !== round).flatMap((r) => (r.primaries ?? []).map((p) => p.name))),
+  ].filter((n) => !current.primaries.some((p) => p.name === n))
+  const addPrimary = (name: string) =>
+    // The first line takes any points already entered, so the total stays put.
+    setPrimaries([...current.primaries, { name, score: current.primaries.length === 0 ? current.primaryScore : 0 }])
 
   return (
     <div className="session-body">
@@ -647,7 +674,9 @@ function ActiveView({
 
       <GameOptions session={session} act={act} />
 
-      {session.trackPhases && session.phases.length > 0 && <PhaseBar session={session} act={act} />}
+      {(session.perPlayerTurns || (session.trackPhases && session.phases.length > 0)) && (
+        <PhaseBar session={session} act={act} />
+      )}
 
       <Scoreboard session={session} />
 
@@ -672,27 +701,93 @@ function ActiveView({
       )}
       <div className="my-panel">
         <h3 className="section-title">{seat.isMe ? `Your round ${round}` : `${seat.username} · round ${round}`}</h3>
+        {round < session.currentRound && (
+          <p className="past-round-note">
+            Fixing round {round}. Changes here update the totals.{' '}
+            <button type="button" className="link-button" onClick={() => setRound(session.currentRound)}>Back to round {session.currentRound}</button>
+          </p>
+        )}
+
+        <div className="mission-field">
+          <span className="cell-label">Mission</span>
+          <FactionField
+            key={`mission-${seat.id}-${seat.mission ?? ''}`}
+            initial={seat.mission ?? ''}
+            label={seat.isMe ? 'Your mission' : `${seat.username}'s mission`}
+            placeholder="Your mission (optional)"
+            maxLength={120}
+            onSave={(v) => act(() => setSessionMission(session.id, v || null, target))}
+          />
+        </div>
 
         <div className="score-grid">
           <div className="score-cell">
             <span className="cell-label">Primary</span>
-            <Stepper value={current.primaryScore} min={0} onChange={(v) => commit(round, { ...current, primaryScore: v })} />
+            {current.primaries.length === 0 ? (
+              <Stepper value={current.primaryScore} min={0} onChange={(v) => commit(round, { ...current, primaryScore: v })} />
+            ) : (
+              <span className="cell-derived">{current.primaryScore}</span>
+            )}
           </div>
           <div className="score-cell">
-            <span className="cell-label">CP gained</span>
-            <Stepper value={current.cpGained} min={0} onChange={(v) => commit(round, { ...current, cpGained: v })} />
-          </div>
-          <div className="score-cell">
-            <span className="cell-label">CP spent</span>
-            <span className="cell-derived" title="Total CP of stratagems and abilities logged this round">
-              {myRound?.cpSpent ?? 0}
-            </span>
+            <span className="cell-label">CP now</span>
+            <span className="cell-derived">{seat.currentCp}</span>
           </div>
         </div>
 
+        {current.primaries.length > 0 && (
+          <ul className="secondary-list" aria-label={`Primary scoring in round ${round}`}>
+            {current.primaries.map((s, idx) => (
+              <li className="secondary-row" key={idx}>
+                <span className="unit-name">{s.name}</span>
+                <Stepper
+                  value={s.score}
+                  min={0}
+                  onChange={(v) => setPrimaries(current.primaries.map((x, i) => (i === idx ? { ...x, score: v } : x)))}
+                />
+                <button className="icon-btn" aria-label={`Remove ${s.name}`} onClick={() => setPrimaries(current.primaries.filter((_, i) => i !== idx))}>×</button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {current.primaries.length < MAX_SCORE_LINES && (
+          <>
+            {usedPrimaries.length > 0 && (
+              <div className="line-suggestions" aria-label="Primary lines from other rounds">
+                {usedPrimaries.map((n) => (
+                  <button key={n} type="button" className="btn-sm" onClick={() => addPrimary(n)}>+ {n}</button>
+                ))}
+              </div>
+            )}
+            <AddLine
+              placeholder={current.primaries.length === 0 ? 'Split primary: add a scoring line…' : 'Add a primary scoring line…'}
+              onAdd={addPrimary}
+            />
+          </>
+        )}
+
+        <ul className="cp-turns" aria-label={`CP in round ${round}`}>
+          {cpRows(session, current.turns).map((t) => {
+            const now = round === session.currentRound && t.turnOf != null && t.turnOf === session.turnParticipantId
+            return (
+              <li key={t.turnOf ?? 'round'} className={`cp-turn${now ? ' now' : ''}`}>
+                <span className="cell-label">{turnLabel(session, t.turnOf)}</span>
+                <span className="cp-pair">
+                  <span className="cp-tag">Gained</span>
+                  <Stepper value={t.gained} onChange={(v) => setTurn(t.turnOf, { gained: v })} />
+                </span>
+                <span className="cp-pair">
+                  <span className="cp-tag">Lost</span>
+                  <Stepper value={t.lost} onChange={(v) => setTurn(t.turnOf, { lost: v })} />
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+
         <div className="sub-head">
           <span className="cell-label">Secondaries</span>
-          <span className="round-total">Round total: {myRound?.roundTotal ?? 0} · Running CP: {seat.currentCp}</span>
+          <span className="round-total">Round total: {myRound?.roundTotal ?? 0}</span>
         </div>
         <ul className="secondary-list">
           {current.secondaries.map((s, idx) => (
@@ -710,7 +805,12 @@ function ActiveView({
             </li>
           ))}
         </ul>
-        <AddSecondary onAdd={(name) => commit(round, { ...current, secondaries: [...current.secondaries, { name, score: 0 }] })} />
+        {current.secondaries.length < MAX_SCORE_LINES && (
+          <AddLine
+            placeholder="Add a secondary…"
+            onAdd={(name) => commit(round, { ...current, secondaries: [...current.secondaries, { name, score: 0 }] })}
+          />
+        )}
 
         <UnitTracker key={`units-${seat.id}`} session={session} me={seat} act={act} />
 
@@ -735,6 +835,21 @@ function ActiveView({
       </div>
     </div>
   )
+}
+
+// One CP row per turn of the round in turn order, or a single row when players
+// don't take turns, plus any saved turn not otherwise shown.
+function cpRows(session: GameSession, saved: TurnCp[]): TurnCp[] {
+  const keys: (string | null)[] = session.perPlayerTurns ? [...session.turnOrder] : [null]
+  for (const t of saved) if (!keys.includes(t.turnOf)) keys.push(t.turnOf)
+  return keys.map((k) => saved.find((t) => t.turnOf === k) ?? { turnOf: k, gained: 0, lost: 0 })
+}
+
+function turnLabel(session: GameSession, turnOf: string | null): string {
+  if (turnOf == null) return session.perPlayerTurns ? 'Whole round' : 'This round'
+  const p = session.participants.find((x) => x.id === turnOf)
+  if (!p) return 'Former player'
+  return p.isMe ? 'Your turn' : `${p.username}'s turn`
 }
 
 // Who goes first, and whether phases are tracked. The host changes them at any
@@ -793,8 +908,8 @@ function GameOptions({
   )
 }
 
-// Where the round is: whose turn, which phase. The host steps through it; at the
-// round's last phase the forward button starts the next round.
+// Where the round is: whose turn and, when tracked, which phase. The host steps
+// through it; at the round's end the forward button starts the next round.
 function PhaseBar({
   session,
   act,
@@ -805,21 +920,22 @@ function PhaseBar({
   const order = session.turnOrder
   const turnIndex = order.findIndex((id) => id === session.turnParticipantId)
   const turnPlayer = session.participants.find((p) => p.id === session.turnParticipantId) ?? null
-  const lastPhase = session.currentPhase >= session.phases.length - 1
+  const phases = session.trackPhases ? session.phases : []
+  const lastPhase = session.currentPhase >= phases.length - 1
   const lastTurn = !session.perPlayerTurns || turnIndex >= order.length - 1
-  const isFirst = session.currentPhase === 0 && (!session.perPlayerTurns || turnIndex <= 0)
+  const isFirst = (phases.length === 0 || session.currentPhase === 0) && (!session.perPlayerTurns || turnIndex <= 0)
   const isLast = lastPhase && lastTurn
   const finalRound = session.currentRound >= session.maxRounds
-  const phase = session.phases[session.currentPhase] ?? session.phases[0]
+  const phase = phases[session.currentPhase] ?? phases[0]
 
   return (
     <div className="phase-bar">
       <div className="phase-now" aria-live="polite">
         {turnPlayer && <span className="phase-turn">{turnPlayer.isMe ? 'Your turn' : `${turnPlayer.username}'s turn`}</span>}
-        <span className="phase-name">{phase} phase</span>
+        {phase && <span className="phase-name">{phase} phase</span>}
       </div>
-      <ol className="phase-steps">
-        {session.phases.map((p, i) => (
+      {phases.length > 0 && <ol className="phase-steps">
+        {phases.map((p, i) => (
           <li
             key={p}
             className={i === session.currentPhase ? 'active' : i < session.currentPhase ? 'done' : ''}
@@ -828,7 +944,7 @@ function PhaseBar({
             {p}
           </li>
         ))}
-      </ol>
+      </ol>}
       {session.isHost && (
         <div className="phase-nav">
           <button className="btn-sm" disabled={isFirst} onClick={() => act(() => stepSession(session.id, false))}>
@@ -836,7 +952,7 @@ function PhaseBar({
           </button>
           {!isLast ? (
             <button className="btn-sm primary" onClick={() => act(() => stepSession(session.id, true))}>
-              {lastPhase && session.perPlayerTurns ? 'Next player' : 'Next phase'}
+              {phases.length === 0 ? 'Next turn' : lastPhase && session.perPlayerTurns ? 'Next player' : 'Next phase'}
             </button>
           ) : finalRound ? (
             <span className="hint final-round-note">End of the final round</span>
@@ -1055,7 +1171,8 @@ function ActionPanel({
               <span className="action-main">
                 <span className="unit-name">{a.name}</span>
                 <span className="person-sub">
-                  R{a.roundNumber}{a.phase ? ` · ${a.phase}` : ''}{a.cpCost != null ? ` · ${a.cpCost} CP` : ''}
+                  R{a.roundNumber}{a.turnOf ? ` · ${turnLabel(session, a.turnOf)}` : ''}{a.phase ? ` · ${a.phase}` : ''}
+                  {a.cpCost != null ? ` · ${a.cpCost} CP` : ''}
                 </span>
               </span>
               <button className="icon-btn" aria-label="Remove" onClick={() => act(() => deleteSessionAction(session.id, a.id))}>×</button>
@@ -1085,6 +1202,7 @@ function OpponentCard({ p }: { p: SessionParticipant }) {
         <span className="person-name">{p.username}</span>
         <span className="person-sub">{p.factionName ?? '-'}</span>
       </div>
+      {p.mission && <div className="opp-mission">Mission: {p.mission}</div>}
       <div className="opp-stats">
         <span><b>{p.totalScore}</b> vp</span>
         <span><b>{p.currentCp}</b> cp</span>
@@ -1177,7 +1295,19 @@ function Stepper({
 }
 
 // Saves on blur or Enter, only when the value changed.
-function FactionField({ initial, label, onSave }: { initial: string; label: string; onSave: (value: string) => void }) {
+function FactionField({
+  initial,
+  label,
+  onSave,
+  placeholder = 'Faction (optional)',
+  maxLength = 200,
+}: {
+  initial: string
+  label: string
+  onSave: (value: string) => void
+  placeholder?: string
+  maxLength?: number
+}) {
   const [value, setValue] = useState(initial)
   const save = () => {
     if (value.trim() !== initial.trim()) onSave(value.trim())
@@ -1185,10 +1315,10 @@ function FactionField({ initial, label, onSave }: { initial: string; label: stri
   return (
     <input
       className="search-box faction-input"
-      placeholder="Faction (optional)"
+      placeholder={placeholder}
       aria-label={label}
       value={value}
-      maxLength={200}
+      maxLength={maxLength}
       onChange={(e) => setValue(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => {
@@ -1229,7 +1359,10 @@ function AddUnitForm({ onAdd }: { onAdd: (unit: { name: string; models: number |
   )
 }
 
-function AddSecondary({ onAdd }: { onAdd: (name: string) => void }) {
+// The server keeps this many primary lines and secondaries per round.
+const MAX_SCORE_LINES = 8
+
+function AddLine({ placeholder, onAdd }: { placeholder: string; onAdd: (name: string) => void }) {
   const [name, setName] = useState('')
   return (
     <form
@@ -1243,7 +1376,7 @@ function AddSecondary({ onAdd }: { onAdd: (name: string) => void }) {
         }
       }}
     >
-      <input className="search-box" placeholder="Add a secondary…" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+      <input className="search-box" placeholder={placeholder} aria-label={placeholder.replace('…', '')} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
       <button className="btn" type="submit">Add</button>
     </form>
   )

@@ -52,7 +52,7 @@ public class GameSessionEndpointTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task Phases_are_off_unless_asked_for_and_the_host_can_switch_them_mid_game()
+    public async Task Untracked_phases_step_whole_turns_and_the_host_can_switch_phases_on_mid_game()
     {
         var client = await api.NewUserAsync();
         var session = await NewGameAsync(client);
@@ -60,13 +60,88 @@ public class GameSessionEndpointTests(ApiFactory api)
 
         Assert.False(started.TrackPhases);
         Assert.NotEmpty(started.Phases);
-        Assert.Null(started.TurnParticipantId);
+        Assert.Equal(started.TurnOrder[0], started.TurnParticipantId);
+        var second = await Step(client, session.Id).ReadAsync<SessionDto>();
+        Assert.Equal(started.TurnOrder[1], second.TurnParticipantId);
         await Step(client, session.Id).AssertStatusAsync(HttpStatusCode.BadRequest);
 
         var on = await SetOptions(client, session.Id, new SessionOptionsRequest(TrackPhases: true)).ReadAsync<SessionDto>();
         Assert.True(on.TrackPhases);
-        Assert.Equal(on.TurnOrder[0], on.TurnParticipantId);
+        Assert.Equal(started.TurnOrder[1], on.TurnParticipantId);
         Assert.Equal(1, (await Step(client, session.Id).ReadAsync<SessionDto>()).CurrentPhase);
+    }
+
+    [Fact]
+    public async Task Cp_is_kept_per_turn_and_logged_costs_count_as_cp_lost_in_their_turn()
+    {
+        var client = await api.NewUserAsync();
+        var session = await NewGameAsync(client);
+        var started = await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+        var (first, second) = (started.TurnOrder[0], started.TurnOrder[1]);
+
+        var set = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/rounds/1",
+                new RoundScoreRequest(5, [new(first, 1, 0), new(second, 1, 1), new(Guid.NewGuid(), 3, 0)], null))
+            .ReadAsync<SessionDto>();
+        var round = Assert.Single(set.Participants.Single(p => p.IsMe).Rounds);
+        Assert.Equal([new TurnCpDto(first, 1, 0), new TurnCpDto(second, 1, 1)], round.Turns);
+        Assert.Equal((2, 1), (round.CpGained, round.CpLost));
+
+        await Step(client, session.Id).AssertStatusAsync(HttpStatusCode.OK);
+        var logged = await client.PostAsJsonAsync($"/api/game-sessions/{session.Id}/actions",
+                new LogActionRequest(1, "Stratagem", "Insane Bravery", 2, null))
+            .ReadAsync<SessionDto>();
+        var me = logged.Participants.Single(p => p.IsMe);
+        Assert.Equal(second, Assert.Single(me.Actions).TurnOf);
+        Assert.Equal(new TurnCpDto(second, 1, 3), me.Rounds[0].Turns[1]);
+        Assert.Equal(-1, me.CurrentCp);
+
+        var deleted = await client.DeleteAsync($"/api/game-sessions/{session.Id}/actions/{me.Actions[0].Id}")
+            .ReadAsync<SessionDto>();
+        me = deleted.Participants.Single(p => p.IsMe);
+        Assert.Equal(new TurnCpDto(second, 1, 1), me.Rounds[0].Turns[1]);
+        Assert.Equal(1, me.CurrentCp);
+
+        var scoreOnly = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/rounds/1",
+                new RoundScoreRequest(7, null, null))
+            .ReadAsync<SessionDto>();
+        Assert.Equal(2, scoreOnly.Participants.Single(p => p.IsMe).Rounds[0].Turns.Count);
+    }
+
+    [Fact]
+    public async Task Each_player_keeps_a_mission_and_primary_lines_that_add_up_to_the_primary_score()
+    {
+        var client = await api.NewUserAsync();
+        var session = await NewGameAsync(client);
+        var started = await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+        var guest = started.Participants.Single(p => p.IsGuest).Id;
+
+        await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/mission", new SetMissionRequest("  Take and Hold "))
+            .AssertStatusAsync(HttpStatusCode.OK);
+        var missions = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/mission",
+                new SetMissionRequest("Supply Drop", guest))
+            .ReadAsync<SessionDto>();
+        Assert.Equal("Take and Hold", missions.Participants.Single(p => p.IsMe).Mission);
+        Assert.Equal("Supply Drop", missions.Participants.Single(p => p.IsGuest).Mission);
+
+        var split = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/rounds/1",
+                new RoundScoreRequest(99, null, null, Primaries: [new("Hold one", 5), new("Hold two", 5), new(" ", 4)]))
+            .ReadAsync<SessionDto>();
+        var round = split.Participants.Single(p => p.IsMe).Rounds[0];
+        Assert.Equal([new ScoreLineDto("Hold one", 5), new ScoreLineDto("Hold two", 5)], round.Primaries);
+        Assert.Equal((10, 10), (round.PrimaryScore, round.RoundTotal));
+        Assert.Empty(split.Participants.Single(p => p.IsGuest).Rounds);
+
+        var kept = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/rounds/1",
+                new RoundScoreRequest(3, null, [new("Assassination", 4)]))
+            .ReadAsync<SessionDto>();
+        round = kept.Participants.Single(p => p.IsMe).Rounds[0];
+        Assert.Equal((2, 10, 14), (round.Primaries.Count, round.PrimaryScore, round.RoundTotal));
+
+        var cleared = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/rounds/1",
+                new RoundScoreRequest(6, null, null, Primaries: []))
+            .ReadAsync<SessionDto>();
+        round = cleared.Participants.Single(p => p.IsMe).Rounds[0];
+        Assert.Equal((0, 6), (round.Primaries.Count, round.PrimaryScore));
     }
 
     [Fact]

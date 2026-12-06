@@ -325,6 +325,10 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .HasMaxLength(60)
                         .HasColumnType("character varying(60)");
 
+                    b.Property<string>("Mission")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<int>("Seat")
                         .HasColumnType("integer");
 
@@ -882,6 +886,8 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1.Property<int>("RoundNumber");
 
+                            b1.Property<Guid?>("TurnOf");
+
                             b1.HasKey("GameParticipantId", "__synthesizedOrdinal");
 
                             b1.ToTable("GameParticipants");
@@ -927,10 +933,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.Property<int>("__synthesizedOrdinal")
                                 .ValueGeneratedOnAdd();
 
-                            b1.Property<int>("CpGained");
-
-                            b1.Property<int>("CpSpent");
-
                             b1.Property<int>("PrimaryScore");
 
                             b1.Property<int>("RoundNumber");
@@ -946,7 +948,7 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.WithOwner()
                                 .HasForeignKey("GameParticipantId");
 
-                            b1.OwnsMany("BattleLibrary.Domain.Games.SecondaryEntry", "Secondaries", b2 =>
+                            b1.OwnsMany("BattleLibrary.Domain.Games.ScoreLine", "Primaries", b2 =>
                                 {
                                     b2.Property<Guid>("GameRoundRecordGameParticipantId");
 
@@ -968,7 +970,56 @@ namespace BattleLibrary.Infrastructure.Migrations
                                         .HasForeignKey("GameRoundRecordGameParticipantId", "GameRoundRecord__synthesizedOrdinal");
                                 });
 
+                            b1.OwnsMany("BattleLibrary.Domain.Games.ScoreLine", "Secondaries", b2 =>
+                                {
+                                    b2.Property<Guid>("GameRoundRecordGameParticipantId");
+
+                                    b2.Property<int>("GameRoundRecord__synthesizedOrdinal");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<string>("Name")
+                                        .IsRequired();
+
+                                    b2.Property<int>("Score");
+
+                                    b2.HasKey("GameRoundRecordGameParticipantId", "GameRoundRecord__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                    b2.ToTable("GameParticipants");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("GameRoundRecordGameParticipantId", "GameRoundRecord__synthesizedOrdinal");
+                                });
+
+                            b1.OwnsMany("BattleLibrary.Domain.Games.TurnCp", "Turns", b2 =>
+                                {
+                                    b2.Property<Guid>("GameRoundRecordGameParticipantId");
+
+                                    b2.Property<int>("GameRoundRecord__synthesizedOrdinal");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<int>("Gained");
+
+                                    b2.Property<int>("Lost");
+
+                                    b2.Property<Guid?>("TurnOf");
+
+                                    b2.HasKey("GameRoundRecordGameParticipantId", "GameRoundRecord__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                    b2.ToTable("GameParticipants");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("GameRoundRecordGameParticipantId", "GameRoundRecord__synthesizedOrdinal");
+                                });
+
+                            b1.Navigation("Primaries");
+
                             b1.Navigation("Secondaries");
+
+                            b1.Navigation("Turns");
                         });
 
                     b.OwnsMany("BattleLibrary.Domain.Games.GameUnit", "Units", b1 =>

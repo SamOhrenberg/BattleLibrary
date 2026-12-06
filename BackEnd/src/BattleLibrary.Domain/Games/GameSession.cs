@@ -62,6 +62,10 @@ public class GameSession : Entity
         return first <= 0 ? seated : [.. seated.Skip(first), .. seated.Take(first)];
     }
 
+    // Whose turn it is in the current round; null when players don't take turns.
+    public Guid? TurnOf() =>
+        PerPlayerTurns && TurnOrder() is { Count: > 0 } order ? order[Math.Clamp(CurrentTurn, 0, order.Count - 1)].Id : null;
+
     // Players drive their own seat; the host also drives every guest seat.
     public bool CanControl(GameParticipant participant, Guid userId) =>
         participant.UserId == userId || (participant.IsGuest && CreatedByUserId == userId);

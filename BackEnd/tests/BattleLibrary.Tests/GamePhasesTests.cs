@@ -78,10 +78,13 @@ public class GameSystemTests
     }
 
     [Fact]
-    public void Untracked_phases_leave_a_round_only_structure()
+    public void Untracked_phases_leave_only_player_turns()
     {
         var session = new GameSession { Phases = ["Command", "Movement"], PerPlayerTurns = true };
-        Assert.Empty(GamePhases.For(session).Phases);
+        var turnsOnly = GamePhases.For(session);
+        Assert.Empty(turnsOnly.Phases);
+        Assert.Equal(new PhasePosition(1, 0), GamePhases.Step(turnsOnly, 2, new PhasePosition(0, 0), forward: true));
+        Assert.Null(GamePhases.Step(turnsOnly, 2, new PhasePosition(1, 0), forward: true));
 
         session.TrackPhases = true;
         Assert.Equal(["Command", "Movement"], GamePhases.For(session).Phases);

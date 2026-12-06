@@ -18,6 +18,8 @@ public static class GameSessionEndpoints
     private const int MaxUnitName = 100;
     private const int MaxModels = 999;
     private const int MaxFaction = 200;
+    private const int MaxMission = 120;
+    private const int MaxScoreLines = 8;
 
 
     public static RouteGroupBuilder MapGameSessionEndpoints(this IEndpointRouteBuilder routes)
@@ -44,6 +46,7 @@ public static class GameSessionEndpoints
         group.MapPost("/{id:guid}/units", AddUnit);
         group.MapDelete("/{id:guid}/units/{unitId:guid}", RemoveUnit);
         group.MapPut("/{id:guid}/faction", SetFaction);
+        group.MapPut("/{id:guid}/mission", SetMission);
         group.MapPost("/{id:guid}/finish", Finish);
 
         return group;
@@ -497,8 +500,8 @@ public static class GameSessionEndpoints
         return Results.Ok(ToDto(session, me));
     }
 
-    // Host-only: moves one phase forward or back within the current round. Moving
-    // past the round's last phase is done with Advance.
+    // Host-only: moves one phase (or one player turn, when phases aren't tracked)
+    // forward or back within the current round. Moving past its end is done with Advance.
     private static async Task<IResult> Step(
         Guid id, StepRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
         IHubContext<GameHub> hub, CancellationToken ct)
@@ -517,7 +520,7 @@ public static class GameSessionEndpoints
             return Problem("status", "The game is not in progress.");
         }
         var structure = GamePhases.For(session);
-        if (structure.Phases.Count == 0)
+        if (structure.Phases.Count == 0 && !structure.PerPlayerTurns)
         {
             return Problem("phase", "This game is tracked by round only.");
         }
@@ -525,8 +528,8 @@ public static class GameSessionEndpoints
         if (GamePhases.Step(structure, session.TurnOrder().Count, at, request.Forward) is not { } next)
         {
             return Problem("phase", request.Forward
-                ? "That was the last phase of the round. Start the next round instead."
-                : "This is the first phase of the round.");
+                ? "That was the end of the round. Start the next round instead."
+                : "This is the start of the round.");
         }
         session.CurrentTurn = next.Turn;
         session.CurrentPhase = next.Phase;
@@ -562,9 +565,10 @@ public static class GameSessionEndpoints
             }
             session.FirstParticipantId = first;
         }
-        if (request.TrackPhases is { } track)
+        if (request.TrackPhases is { } track && track != session.TrackPhases)
         {
             session.TrackPhases = track;
+            session.CurrentPhase = 0;
         }
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
@@ -593,26 +597,29 @@ public static class GameSessionEndpoints
         {
             return Problem("round", "That round has not been reached yet.");
         }
-        if (request.PrimaryScore < 0 || request.CpGained < 0)
+        if (request.PrimaryScore < 0 || (request.Turns ?? []).Any(t => t.Gained < 0 || t.Lost < 0))
         {
             return Problem("score", "Values cannot be negative.");
         }
 
-        var secondaries = (request.Secondaries ?? [])
-            .Where(s => !string.IsNullOrWhiteSpace(s.Name))
-            .Take(8)
-            .Select(s => new SecondaryEntry { Name = s.Name.Trim()[..Math.Min(s.Name.Trim().Length, 80)], Score = Math.Max(0, s.Score) })
-            .ToList();
-
-        var record = mine.Rounds.FirstOrDefault(r => r.RoundNumber == round);
-        if (record is null)
+        var record = mine.Round(round);
+        if (request.Primaries is { } primaries)
         {
-            record = new GameRoundRecord { RoundNumber = round };
-            mine.Rounds.Add(record);
+            record.Primaries = Lines(primaries);
         }
-        record.PrimaryScore = request.PrimaryScore;
-        record.CpGained = request.CpGained;
-        record.Secondaries = secondaries;
+        record.Primaries ??= [];
+        record.PrimaryScore = record.Primaries.Count > 0 ? record.Primaries.Sum(x => x.Score) : request.PrimaryScore;
+        record.Secondaries = Lines(request.Secondaries ?? []);
+        if (request.Turns is { } turns)
+        {
+            // One entry per turn, for a player in this game or the whole round.
+            record.Turns = [.. turns
+                .Where(t => t.TurnOf is null || session.Participants.Any(p => p.Id == t.TurnOf))
+                .DistinctBy(t => t.TurnOf)
+                .Where(t => t.Gained > 0 || t.Lost > 0)
+                .Take(MaxParticipants + 1)
+                .Select(t => new TurnCp { TurnOf = t.TurnOf, Gained = t.Gained, Lost = t.Lost })];
+        }
 
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
@@ -708,10 +715,16 @@ public static class GameSessionEndpoints
         }
 
         var roundNumber = request.RoundNumber is { } r && r >= 1 ? r : Math.Max(1, session.CurrentRound);
+        var turnOf = roundNumber == session.CurrentRound ? session.TurnOf() : null;
+        if (request.CpCost is > 0 and var cost)
+        {
+            mine.Round(roundNumber).Turn(turnOf).Lost += cost;
+        }
         mine.Actions.Add(new GameAction
         {
             RoundNumber = roundNumber,
             Phase = roundNumber == session.CurrentRound ? CurrentPhaseName(session) : null,
+            TurnOf = turnOf,
             Kind = kind,
             Name = name,
             CpCost = request.CpCost,
@@ -738,7 +751,14 @@ public static class GameSessionEndpoints
         {
             return Results.NotFound();
         }
-        owner.Actions.RemoveAll(a => a.Id == actionId);
+        var action = owner.Actions.First(a => a.Id == actionId);
+        if (action.CpCost is > 0 and var cost
+            && owner.Rounds.FirstOrDefault(r => r.RoundNumber == action.RoundNumber)?.Turns
+                .FirstOrDefault(t => t.TurnOf == action.TurnOf) is { } turn)
+        {
+            turn.Lost = Math.Max(0, turn.Lost - cost);
+        }
+        owner.Actions.Remove(action);
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -827,6 +847,37 @@ public static class GameSessionEndpoints
     }
 
     // Free-text faction for a seat, mainly for players without a list.
+    private static async Task<IResult> SetMission(
+        Guid id, SetMissionRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var seat = session is null ? null : Seat(session, me, request.ParticipantId);
+        if (session is null || seat is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "The game is no longer editable.");
+        }
+        seat.Mission = Clip(request.Mission, MaxMission);
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Lines that have a name, clipped, with scores no lower than 0.
+    private static List<ScoreLine> Lines(IEnumerable<ScoreLineInput> lines) =>
+        [.. lines
+            .Where(s => !string.IsNullOrWhiteSpace(s.Name))
+            .Take(MaxScoreLines)
+            .Select(s => new ScoreLine { Name = Clip(s.Name, 80)!, Score = Math.Max(0, s.Score) })];
+
     private static async Task<IResult> SetFaction(
         Guid id, SetFactionRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
         IHubContext<GameHub> hub, CancellationToken ct)
@@ -986,9 +1037,7 @@ public static class GameSessionEndpoints
             .ToList();
         var structure = GamePhases.For(s);
         var order = s.TurnOrder();
-        Guid? turnParticipantId = s.Status == GameSessionStatus.Active && structure.PerPlayerTurns && order.Count > 0
-            ? order[Math.Clamp(s.CurrentTurn, 0, order.Count - 1)].Id
-            : null;
+        Guid? turnParticipantId = s.Status == GameSessionStatus.Active ? s.TurnOf() : null;
         return new SessionDto(
             s.Id, s.Name, s.GameSystemKey, s.PointsLimit, s.BattleSize, s.StartingCp, s.Status.ToString(), s.CurrentRound,
             s.MaxRounds, s.Phases, s.PerPlayerTurns, s.TrackPhases, s.CurrentPhase, turnParticipantId,
@@ -1006,29 +1055,28 @@ public static class GameSessionEndpoints
                 u.IsWarlord, u.EnhancementName, u.Points, u.Wargear, DatasheetMapper.ToDto(u.Datasheet),
                 DatasheetMapper.ToDto(u.Enhancements ?? [])))
             .ToList();
-        // CP spent is the sum of each round's logged stratagem/ability costs, so
-        // logging a stratagem's cost is the only place spend is entered.
-        var spentByRound = p.Actions
-            .GroupBy(a => a.RoundNumber)
-            .ToDictionary(g => g.Key, g => g.Sum(a => a.CpCost ?? 0));
+        // CP lost includes logged stratagem and ability costs, added when logged.
         var rounds = p.Rounds
             .OrderBy(r => r.RoundNumber)
             .Select(r =>
             {
-                var secs = r.Secondaries.Select(x => new SecondaryDto(x.Name, x.Score)).ToList();
+                var primaries = (r.Primaries ?? []).Select(x => new ScoreLineDto(x.Name, x.Score)).ToList();
+                var secs = r.Secondaries.Select(x => new ScoreLineDto(x.Name, x.Score)).ToList();
                 var secTotal = secs.Sum(x => x.Score);
-                var cpSpent = spentByRound.GetValueOrDefault(r.RoundNumber);
-                return new RoundDto(r.RoundNumber, r.PrimaryScore, r.CpGained, cpSpent, secs, secTotal, r.PrimaryScore + secTotal);
+                var turns = (r.Turns ?? []).Select(t => new TurnCpDto(t.TurnOf, t.Gained, t.Lost)).ToList();
+                return new RoundDto(
+                    r.RoundNumber, r.PrimaryScore, primaries, turns.Sum(t => t.Gained), turns.Sum(t => t.Lost), turns,
+                    secs, secTotal, r.PrimaryScore + secTotal);
             })
             .ToList();
         var actions = p.Actions
             .OrderBy(a => a.RoundNumber)
-            .Select(a => new ActionDto(a.Id, a.RoundNumber, a.Phase, a.Kind.ToString(), a.Name, a.CpCost, a.Note))
+            .Select(a => new ActionDto(a.Id, a.RoundNumber, a.Phase, a.TurnOf, a.Kind.ToString(), a.Name, a.CpCost, a.Note))
             .ToList();
 
-        var currentCp = startingCp + p.Rounds.Sum(r => r.CpGained) - p.Actions.Sum(a => a.CpCost ?? 0);
+        var currentCp = startingCp + rounds.Sum(r => r.CpGained - r.CpLost);
         return new ParticipantDto(
-            p.Id, p.UserId, p.DisplayName, p.Status.ToString(), p.Seat, p.ArmyListId, p.FactionName,
+            p.Id, p.UserId, p.DisplayName, p.Status.ToString(), p.Seat, p.ArmyListId, p.FactionName, p.Mission,
             p.UserId == me,
             p.IsGuest,
             s.CanControl(p, me),
