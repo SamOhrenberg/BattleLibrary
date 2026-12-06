@@ -1,14 +1,17 @@
 namespace BattleLibrary.Api.Lists;
 
 // List-level fields. Everything except the name is optional; a blank name falls
-// back to a default.
+// back to a default. Detachments replace the list's current ones.
 public sealed record ListFieldsRequest(
     string? Name,
     string? GameSystemKey,
     string? FactionName = null,
-    string? Detachment = null,
+    IReadOnlyList<DetachmentDto>? Detachments = null,
     int? PointsLimit = null,
     string? Notes = null);
+
+// A detachment: points add to the list's total; rules are free text.
+public sealed record DetachmentDto(string Name, int? Points = null, string? Rules = null);
 
 public sealed record SetFeaturedRequest(bool Featured);
 
@@ -36,7 +39,7 @@ public sealed record EnhancementDto(string Name, int? Points = null, string? Tex
 
 public sealed record StatDto(string Label, string Value);
 
-// A named stat line beside the unit's own, e.g. a sergeant's profile.
+// A stat line; name it when models have their own profile, e.g. a sergeant.
 public sealed record StatLineDto(string Name, IReadOnlyList<StatDto>? Stats = null);
 
 public sealed record WeaponDto(
@@ -46,12 +49,11 @@ public sealed record AbilityDto(string Name, string? Text = null);
 
 // The same shape is read and written; null lists count as empty.
 public sealed record DatasheetDto(
-    IReadOnlyList<StatDto>? Stats = null,
+    IReadOnlyList<StatLineDto>? StatLines = null,
     IReadOnlyList<WeaponDto>? Weapons = null,
     IReadOnlyList<AbilityDto>? Abilities = null,
     IReadOnlyList<string>? Keywords = null,
-    IReadOnlyList<string>? FactionKeywords = null,
-    IReadOnlyList<StatLineDto>? StatLines = null);
+    IReadOnlyList<string>? FactionKeywords = null);
 
 public sealed record ForceFieldsRequest(string? Name);
 
@@ -120,7 +122,7 @@ public sealed record ArmyListDto(
     string Name,
     string GameSystemKey,
     string FactionName,
-    string? Detachment,
+    IReadOnlyList<DetachmentDto> Detachments,
     int? PointsLimit,
     string? Notes,
     int Total,

@@ -47,12 +47,23 @@ export interface ArmyListSummary {
   updatedAt: string
 }
 
+// Points add to the list's total; rules are the player's own notes.
+export interface Detachment {
+  name: string
+  points: number | null
+  rules: string | null
+}
+
+// Detachment names for a subtitle, e.g. "Grand Coven + Warpmeld Pact".
+export const detachmentNames = (list: ArmyList) =>
+  list.detachments.map((d) => d.name).filter(Boolean).join(' + ')
+
 export interface ArmyList {
   id: string
   name: string
   gameSystemKey: string
   factionName: string
-  detachment: string | null
+  detachments: Detachment[]
   pointsLimit: number | null
   notes: string | null
   total: number
@@ -68,7 +79,7 @@ export interface ListFields {
   name: string
   gameSystemKey: string
   factionName?: string | null
-  detachment?: string | null
+  detachments?: Detachment[]
   pointsLimit?: number | null
   notes?: string | null
 }

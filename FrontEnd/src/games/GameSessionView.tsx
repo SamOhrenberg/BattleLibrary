@@ -5,7 +5,7 @@ import { PlayView } from '../lists/PlayView'
 import { DatasheetView } from '../lists/DatasheetView'
 import { getFriends, searchUsers, type Friend, type UserSearchResult } from '../lib/social'
 import { joinSessionGroup, leaveSessionGroup, onSessionUpdated } from '../lib/gameHub'
-import { systemName, useGameSystems } from '../lib/gameSystems'
+import { systemName, useGameSystem, useGameSystems } from '../lib/gameSystems'
 import { useToast } from '../ui/Toast'
 import {
   addGuest,
@@ -806,6 +806,41 @@ function Scoreboard({ session }: { session: GameSession }) {
   )
 }
 
+// The seat's detachments; tapping one with rules shows them.
+function DetachmentList({ session, seat }: { session: GameSession; seat: SessionParticipant }) {
+  const label = useGameSystem(session.gameSystemKey).detachmentLabel
+  const [open, setOpen] = useState<number | null>(null)
+  const detachments = seat.detachments ?? []
+  if (detachments.length === 0) return null
+  return (
+    <ul className="unit-list det-list">
+      {detachments.map((d, i) => {
+        const shown = !!d.rules && open === i
+        const top = (
+          <span className="unit-top">
+            <span className="u-det-label">{label}</span>
+            <span className="unit-name">{d.name || label}</span>
+            {d.points != null && d.points > 0 && <span className="u-pts">{d.points}</span>}
+            {d.rules && <span className="u-sheet" aria-hidden="true">{shown ? '▴' : '▾'}</span>}
+          </span>
+        )
+        return (
+          <li className={`unit-row det-row${shown ? ' open' : ''}`} key={i}>
+            {d.rules ? (
+              <button type="button" className="unit-main" aria-expanded={shown} onClick={() => setOpen(shown ? null : i)}>
+                {top}
+              </button>
+            ) : (
+              <div className="unit-main">{top}</div>
+            )}
+            {shown && <p className="u-enh-text">{d.rules}</p>}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 function UnitTracker({
   session,
   me,
@@ -837,6 +872,7 @@ function UnitTracker({
         )}
       </div>
       <div className="unit-group">
+          <DetachmentList session={session} seat={me} />
           {me.units.length === 0 && <p className="empty-note left">No units yet. Add them as they hit the table.</p>}
           <ul className="unit-list">
             {me.units.map((u) => {

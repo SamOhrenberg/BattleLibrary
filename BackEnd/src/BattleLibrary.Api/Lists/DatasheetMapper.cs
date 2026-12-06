@@ -30,7 +30,6 @@ internal static class DatasheetMapper
         }
         var sheet = new Datasheet
         {
-            Stats = Stats(dto.Stats, MaxStats),
             // A line needs at least one stat; its name may be blank.
             StatLines = [.. (dto.StatLines ?? [])
                 .Select(l => new DatasheetStatLine { Name = Clip(l.Name, MaxName) ?? string.Empty, Stats = Stats(l.Stats, MaxStats) })
@@ -59,13 +58,12 @@ internal static class DatasheetMapper
     public static DatasheetDto? ToDto(Datasheet? sheet) => sheet is null
         ? null
         : new DatasheetDto(
-            [.. sheet.Stats.Select(s => new StatDto(s.Label, s.Value))],
+            [.. (sheet.StatLines ?? []).Select(l => new StatLineDto(l.Name, [.. l.Stats.Select(s => new StatDto(s.Label, s.Value))]))],
             [.. sheet.Weapons.Select(w => new WeaponDto(
                 w.Name, w.Type, [.. w.Stats.Select(s => new StatDto(s.Label, s.Value))], [.. w.Keywords]))],
             [.. sheet.Abilities.Select(a => new AbilityDto(a.Name, a.Text))],
             [.. sheet.Keywords],
-            [.. sheet.FactionKeywords],
-            [.. (sheet.StatLines ?? []).Select(l => new StatLineDto(l.Name, [.. l.Stats.Select(s => new StatDto(s.Label, s.Value))]))]);
+            [.. sheet.FactionKeywords]);
 
     public static List<EntryEnhancement> ToDomain(IReadOnlyList<EnhancementDto>? enhancements) =>
         [.. (enhancements ?? [])

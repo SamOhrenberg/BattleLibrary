@@ -1,5 +1,6 @@
 import { ApiError, authFetch } from './api'
 import type { Datasheet, Enhancement } from './datasheet'
+import type { Detachment } from './lists'
 
 // Live multiplayer game sessions. Every mutating call returns the caller's view
 // of the full session; real-time pushes (see gameHub) tell clients to refetch.
@@ -69,6 +70,8 @@ export interface SessionParticipant {
   units: SessionUnit[]
   rounds: SessionRound[]
   actions: SessionAction[]
+  // Copied from the list when it was chosen.
+  detachments: Detachment[]
 }
 
 export interface GameSession {

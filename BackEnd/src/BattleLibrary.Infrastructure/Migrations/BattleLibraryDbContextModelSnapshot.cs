@@ -423,10 +423,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Detachment")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
                     b.Property<string>("FactionName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -892,6 +888,32 @@ namespace BattleLibrary.Infrastructure.Migrations
                                 .HasForeignKey("GameParticipantId");
                         });
 
+                    b.OwnsMany("BattleLibrary.Domain.Lists.ListDetachment", "Detachments", b1 =>
+                        {
+                            b1.Property<Guid>("GameParticipantId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int?>("Points");
+
+                            b1.Property<string>("Rules");
+
+                            b1.HasKey("GameParticipantId", "__synthesizedOrdinal");
+
+                            b1.ToTable("GameParticipants");
+
+                            b1
+                                .ToJson("Detachments")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("GameParticipantId");
+                        });
+
                     b.OwnsMany("BattleLibrary.Domain.Games.GameRoundRecord", "Rounds", b1 =>
                         {
                             b1.Property<Guid>("GameParticipantId");
@@ -1071,29 +1093,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                                             b3.Navigation("Stats");
                                         });
 
-                                    b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b3 =>
-                                        {
-                                            b3.Property<Guid>("DatasheetGameUnitGameParticipantId");
-
-                                            b3.Property<int>("DatasheetGameUnit__synthesizedOrdinal");
-
-                                            b3.Property<int>("__synthesizedOrdinal")
-                                                .ValueGeneratedOnAdd();
-
-                                            b3.Property<string>("Label")
-                                                .IsRequired();
-
-                                            b3.Property<string>("Value")
-                                                .IsRequired();
-
-                                            b3.HasKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal", "__synthesizedOrdinal");
-
-                                            b3.ToTable("GameParticipants");
-
-                                            b3.WithOwner()
-                                                .HasForeignKey("DatasheetGameUnitGameParticipantId", "DatasheetGameUnit__synthesizedOrdinal");
-                                        });
-
                                     b2.OwnsMany("BattleLibrary.Domain.Lists.DatasheetWeapon", "Weapons", b3 =>
                                         {
                                             b3.Property<Guid>("DatasheetGameUnitGameParticipantId");
@@ -1151,8 +1150,6 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                                     b2.Navigation("StatLines");
 
-                                    b2.Navigation("Stats");
-
                                     b2.Navigation("Weapons");
                                 });
 
@@ -1187,6 +1184,8 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                     b.Navigation("Actions");
 
+                    b.Navigation("Detachments");
+
                     b.Navigation("GameSession");
 
                     b.Navigation("Rounds");
@@ -1203,6 +1202,34 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.OwnsMany("BattleLibrary.Domain.Lists.ListDetachment", "Detachments", b1 =>
+                        {
+                            b1.Property<Guid>("ArmyListId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int?>("Points");
+
+                            b1.Property<string>("Rules");
+
+                            b1.HasKey("ArmyListId", "__synthesizedOrdinal");
+
+                            b1.ToTable("ArmyLists");
+
+                            b1
+                                .ToJson("Detachments")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ArmyListId");
+                        });
+
+                    b.Navigation("Detachments");
                 });
 
             modelBuilder.Entity("BattleLibrary.Domain.Lists.GameSystem", b =>
@@ -1353,27 +1380,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                                     b2.Navigation("Stats");
                                 });
 
-                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b2 =>
-                                {
-                                    b2.Property<Guid>("DatasheetListEntryId");
-
-                                    b2.Property<int>("__synthesizedOrdinal")
-                                        .ValueGeneratedOnAdd();
-
-                                    b2.Property<string>("Label")
-                                        .IsRequired();
-
-                                    b2.Property<string>("Value")
-                                        .IsRequired();
-
-                                    b2.HasKey("DatasheetListEntryId", "__synthesizedOrdinal");
-
-                                    b2.ToTable("ListEntries");
-
-                                    b2.WithOwner()
-                                        .HasForeignKey("DatasheetListEntryId");
-                                });
-
                             b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetWeapon", "Weapons", b2 =>
                                 {
                                     b2.Property<Guid>("DatasheetListEntryId");
@@ -1426,8 +1432,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.Navigation("Abilities");
 
                             b1.Navigation("StatLines");
-
-                            b1.Navigation("Stats");
 
                             b1.Navigation("Weapons");
                         });
@@ -1568,27 +1572,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                                     b2.Navigation("Stats");
                                 });
 
-                            b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetStat", "Stats", b2 =>
-                                {
-                                    b2.Property<Guid>("DatasheetLoadoutPresetId");
-
-                                    b2.Property<int>("__synthesizedOrdinal")
-                                        .ValueGeneratedOnAdd();
-
-                                    b2.Property<string>("Label")
-                                        .IsRequired();
-
-                                    b2.Property<string>("Value")
-                                        .IsRequired();
-
-                                    b2.HasKey("DatasheetLoadoutPresetId", "__synthesizedOrdinal");
-
-                                    b2.ToTable("LoadoutPresets");
-
-                                    b2.WithOwner()
-                                        .HasForeignKey("DatasheetLoadoutPresetId");
-                                });
-
                             b1.OwnsMany("BattleLibrary.Domain.Lists.DatasheetWeapon", "Weapons", b2 =>
                                 {
                                     b2.Property<Guid>("DatasheetLoadoutPresetId");
@@ -1641,8 +1624,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.Navigation("Abilities");
 
                             b1.Navigation("StatLines");
-
-                            b1.Navigation("Stats");
 
                             b1.Navigation("Weapons");
                         });

@@ -14,15 +14,19 @@ namespace BattleLibrary.Api.Mcp;
 public sealed class BattleLibraryEditTools
 {
     private const string DatasheetHelp =
-        "The unit's datasheet, copied as printed. stats: {label, value} pairs labelled with the game system's unit stat " +
-        "columns. statLines: more stat lines for models with their own profile (such as a sergeant or a second model type), " +
-        "each a name and stats labelled the same way. weapons: each has a name, a type naming one of the system's weapon types (such as Ranged or Melee), " +
+        "The unit's datasheet, copied as printed. statLines: one per profile, each with stats as {label, value} pairs " +
+        "labelled with the game system's unit stat columns, and a name, such as the model it belongs to. A unit whose models " +
+        "share one profile has one line, and its name may be blank. weapons: each has a name, a type naming one of the system's weapon types (such as Ranged or Melee), " +
         "stats labelled with that type's columns, and keywords. abilities: a name and the full text. keywords and " +
         "factionKeywords: lists of words. Blank entries are dropped.";
 
     private const string EnhancementHelp =
         "Enhancements (or whatever the game system calls them), each a name with optional points that add to the unit's cost, " +
         "and optional text: what the enhancement does, copied for the player's reference.";
+
+    private const string DetachmentHelp =
+        "Detachments (or whatever the game system calls them), in order. Each has a name, optional points that add to the " +
+        "list's total, and optional rules: the detachment's rules as the player wants them noted.";
 
     [McpServerTool(Name = "create_army_list", Title = "Create an army list", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
     [Description("Creates an empty army list for the player and returns it with its id. Call list_game_systems first to choose the game system key.")]
@@ -31,14 +35,76 @@ public sealed class BattleLibraryEditTools
         [Description("The list's name.")] string name,
         [Description("A game system key from list_game_systems, such as wh40k or kill-team. Unknown keys become other.")] string gameSystemKey,
         [Description("Faction, as the player writes it.")] string? factionName = null,
-        [Description("Detachment (or the system's label for it).")] string? detachment = null,
+        [Description(DetachmentHelp)] IReadOnlyList<DetachmentDto>? detachments = null,
         [Description("Points limit, if the list has one.")] int? pointsLimit = null,
         [Description("Notes for the whole list.")] string? notes = null,
         CancellationToken ct = default)
     {
         RequireEdit(context);
         return Unwrap(await ListEndpoints.CreateList(
-            new ListFieldsRequest(name, gameSystemKey, factionName, detachment, pointsLimit, notes), Principal(context), db, ct));
+            new ListFieldsRequest(name, gameSystemKey, factionName, detachments, pointsLimit, notes), Principal(context), db, ct));
+    }
+
+    [McpServerTool(Name = "update_army_list", Title = "Update an army list's details", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Changes one of the player's army lists: its name, game system, faction, detachments, points limit or notes. Only the fields given change; the rest keep their values. A text field given as an empty string is cleared. Detachments, when given, replace the current ones whole; use set_detachment to add or change one.")]
+    public static async Task<string> UpdateArmyList(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The list's name.")] string? name = null,
+        [Description("A game system key from list_game_systems.")] string? gameSystemKey = null,
+        [Description("Faction, as the player writes it.")] string? factionName = null,
+        [Description(DetachmentHelp)] IReadOnlyList<DetachmentDto>? detachments = null,
+        [Description("Points limit.")] int? pointsLimit = null,
+        [Description("Notes for the whole list.")] string? notes = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        var principal = Principal(context);
+        var current = ListOf(await ListEndpoints.GetList(listId, principal, db, ct));
+        return ListResult(ListOf(await ListEndpoints.UpdateList(
+            listId,
+            new ListFieldsRequest(
+                name ?? current.Name,
+                gameSystemKey ?? current.GameSystemKey,
+                factionName ?? current.FactionName,
+                detachments ?? current.Detachments,
+                pointsLimit ?? current.PointsLimit,
+                notes ?? current.Notes),
+            principal, db, ct)));
+    }
+
+    [McpServerTool(Name = "set_detachment", Title = "Add or replace a detachment", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Adds a detachment to one of the player's army lists. A detachment with the same name (ignoring case) is replaced in place; the list's other detachments and everything else are kept. Its points add to the list's total.")]
+    public static async Task<string> SetDetachment(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id.")] Guid listId,
+        [Description("The detachment's name.")] string name,
+        [Description("The detachment's points, if it costs any.")] int? points = null,
+        [Description("The detachment's rules, as the player wants them noted.")] string? rules = null,
+        CancellationToken ct = default)
+    {
+        RequireEdit(context);
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new McpException("A detachment needs a name.");
+        }
+        var principal = Principal(context);
+        var current = ListOf(await ListEndpoints.GetList(listId, principal, db, ct));
+        var detachments = current.Detachments.ToList();
+        var detachment = new DetachmentDto(name.Trim(), points, rules);
+        var at = detachments.FindIndex(d => string.Equals(d.Name.Trim(), detachment.Name, StringComparison.OrdinalIgnoreCase));
+        if (at >= 0)
+        {
+            detachments[at] = detachment;
+        }
+        else
+        {
+            detachments.Add(detachment);
+        }
+        return ListResult(ListOf(await ListEndpoints.UpdateList(
+            listId,
+            new ListFieldsRequest(current.Name, current.GameSystemKey, current.FactionName, detachments, current.PointsLimit, current.Notes),
+            principal, db, ct)));
     }
 
     [McpServerTool(Name = "add_unit", Title = "Add a unit to a list", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false)]
@@ -95,7 +161,7 @@ public sealed class BattleLibraryEditTools
     }
 
     [McpServerTool(Name = "set_stat_line", Title = "Add or replace a named stat line", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Adds a named stat line to a unit's datasheet, for models with their own profile such as a sergeant or a second model type. A line with the same name (ignoring case) is replaced in place; the unit's own stat line, its other lines and everything else are kept. Label stats with the game system's unit stat columns from list_game_systems.")]
+    [Description("Adds a named stat line to a unit's datasheet, for models with their own profile such as a sergeant or a second model type. A line with the same name (ignoring case) is replaced in place; the unit's other lines and everything else are kept. Label stats with the game system's unit stat columns from list_game_systems.")]
     public static async Task<string> SetStatLine(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The list id.")] Guid listId,
@@ -208,6 +274,13 @@ public sealed class BattleLibraryEditTools
     }
 
     private static ArmyListDto ListOf(IResult result) => (ArmyListDto)Value(result)!;
+
+    // The list's own fields, without its units.
+    private static string ListResult(ArmyListDto list) => Serialize(new
+    {
+        list.Id, list.Name, list.GameSystemKey, list.FactionName, list.Detachments, list.PointsLimit, list.Notes,
+        list.Total, Units = list.Entries.Count,
+    });
 
     private static string UnitResult(ArmyListDto list, ListEntryDto unit) => Serialize(new
     {

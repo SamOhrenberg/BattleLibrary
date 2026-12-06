@@ -9,7 +9,10 @@ export function listToText(list: ArmyList): string {
   const pts = list.total > 0 || list.pointsLimit != null
   lines.push(`${list.name}${pts ? ` - ${list.total}${list.pointsLimit != null ? `/${list.pointsLimit}` : ''} pts` : ''}`)
   lines.push([systemName(list.gameSystemKey), list.factionName].filter(Boolean).join(' · '))
-  if (list.detachment) lines.push(`Detachment: ${list.detachment}`)
+  for (const d of list.detachments) {
+    lines.push(`Detachment: ${d.name}${d.points != null ? ` (${d.points} pts)` : ''}`)
+    for (const r of (d.rules ?? '').split('\n').map((x) => x.trim()).filter(Boolean)) lines.push(`  ${r}`)
+  }
   if (list.aiRead && mcpOn()) lines.push('AI read: an AI assistant has been shown this list')
   if (list.aiEdited && mcpOn()) lines.push('AI edited: an AI assistant has changed this list')
   if (list.notes) lines.push('', list.notes)

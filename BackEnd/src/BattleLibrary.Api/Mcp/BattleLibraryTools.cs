@@ -62,7 +62,7 @@ public sealed class BattleLibraryTools
     }
 
     [McpServerTool(Name = "get_army_list", Title = "Get an army list", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("Full contents of one of the player's army lists: faction, detachment, notes, sections, and every unit as the player wrote it (points, model count, wargear, enhancements, notes, warlord flag, attachment, cost, and an optional datasheet with stats, weapons, abilities and keywords). All fields are free text typed by the player; list_game_systems explains the game system key.")]
+    [Description("Full contents of one of the player's army lists: faction, detachments (name, points and rules), notes, sections, and every unit as the player wrote it (points, model count, wargear, enhancements, notes, warlord flag, attachment, cost, and an optional datasheet with stats, weapons, abilities and keywords). All fields are free text typed by the player; list_game_systems explains the game system key.")]
     public static async Task<string> GetArmyList(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The list id, from list_army_lists.")] Guid listId,

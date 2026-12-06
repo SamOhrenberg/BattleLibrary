@@ -29,12 +29,15 @@ It is self-hosted: run it on your own server with Docker Compose (see
   Nothing is required and nothing is checked against game rules; points simply
   add up to a running total.
 - **Typed datasheets:** a unit can also carry its datasheet as you type it:
-  stat line (plus named stat lines for models with their own profile), weapons
+  stat lines (named when models have their own profile), weapons
   with their stats and abilities, abilities with full text, and keywords. Save a unit as a preset to type it once and reuse it.
 - **Game systems:** the admin defines each system's unit stat line, weapon
   types and their columns, battle sizes, round phases and count, and field
   names (for example, Kill Team says "Operative" instead of "Unit"). The unit
   editor and live games follow the list's system.
+- **Detachments:** a list takes one or more detachments, each with its own
+  points (added to the list's total) and its rules typed in for reference.
+  Live games copy them with the units.
 - **List extras:** named sections (for allies or anything else), a warlord
   marker, attaching one unit to another, units embarked in transports (a
   leader rides with the unit it leads), reusable unit presets, a printable
@@ -258,7 +261,7 @@ Tools: `get_my_account`, `list_army_lists`, `get_army_list`,
 `list_game_systems`, `list_games`, `get_game`, `get_game_stats`,
 `list_live_games`, `get_live_game`, `list_friends`, `get_player_profile`,
 `search_players`. Connections allowed to edit also get `create_army_list`,
-`add_unit`, `update_unit`, `set_stat_line`, `set_warlord`, `attach_unit`,
+`update_army_list`, `set_detachment`, `add_unit`, `update_unit`, `set_stat_line`, `set_warlord`, `attach_unit`,
 `embark_unit` and `save_preset`.
 No tool deletes anything. All
 tools follow the same ownership, visibility and text-length rules as the app.

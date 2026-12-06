@@ -86,7 +86,7 @@ public static partial class ListEndpoints
         return list is null ? Results.NotFound() : Results.Ok(ToDto(list));
     }
 
-    private static async Task<IResult> UpdateList(
+    internal static async Task<IResult> UpdateList(
         Guid id, ListFieldsRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db, CancellationToken ct)
     {
         if (CurrentUserId(principal) is not { } userId)
@@ -151,7 +151,7 @@ public static partial class ListEndpoints
             Name = Clip($"{source.Name} (copy)", 120)!,
             GameSystemKey = source.GameSystemKey,
             FactionName = source.FactionName,
-            Detachment = source.Detachment,
+            Detachments = [.. source.Detachments.Select(d => d.Copy())],
             PointsLimit = source.PointsLimit,
             Notes = source.Notes,
             AiEdited = source.AiEdited || McpSetup.IsAssistant(principal),
@@ -481,7 +481,7 @@ public static partial class ListEndpoints
         list.Name = Clip(request.Name, 120) ?? DefaultListName;
         list.GameSystemKey = gameSystemKey;
         list.FactionName = Clip(request.FactionName, 200) ?? string.Empty;
-        list.Detachment = Clip(request.Detachment, 200);
+        list.Detachments = Detachments(request.Detachments);
         list.PointsLimit = request.PointsLimit;
         list.Notes = Clip(request.Notes, 4000);
     }
@@ -582,7 +582,18 @@ public static partial class ListEndpoints
     private static IOrderedEnumerable<ListEntry> Ordered(IEnumerable<ListEntry> entries) =>
         entries.OrderBy(e => e.SortOrder).ThenBy(e => e.CreatedAt);
 
-    internal static int Total(ArmyList list) => list.Entries.Sum(e => e.Cost);
+    internal static int Total(ArmyList list) =>
+        list.Entries.Sum(e => e.Cost) + (list.Detachments ?? []).Sum(d => d.Points ?? 0);
+
+    // Clipped to column sizes; a detachment with nothing in it is dropped.
+    private static List<ListDetachment> Detachments(IReadOnlyList<DetachmentDto>? detachments) =>
+        [.. (detachments ?? [])
+            .Select(d => new ListDetachment { Name = Clip(d.Name, 200) ?? string.Empty, Points = d.Points, Rules = Clip(d.Rules, MaxRules) })
+            .Where(d => d.Name.Length > 0 || d.Points is not null || d.Rules is not null)
+            .Take(MaxDetachments)];
+
+    private const int MaxDetachments = 10;
+    private const int MaxRules = 4000;
 
     private static Task<ArmyList?> LoadOwned(BattleLibraryDbContext db, Guid id, Guid userId, CancellationToken ct) =>
         db.ArmyLists.Include(l => l.Entries).Include(l => l.Forces)
@@ -604,7 +615,8 @@ public static partial class ListEndpoints
             .Select(f => new ListForceDto(f.Id, f.Name, f.SortOrder))
             .ToList();
         return new ArmyListDto(
-            list.Id, list.Name, list.GameSystemKey, list.FactionName, list.Detachment, list.PointsLimit, list.Notes,
+            list.Id, list.Name, list.GameSystemKey, list.FactionName,
+            [.. (list.Detachments ?? []).Select(d => new DetachmentDto(d.Name, d.Points, d.Rules))], list.PointsLimit, list.Notes,
             Total(list), list.Featured, list.AiEdited, list.AiRead, forces, list.UpdatedAt, entries);
     }
 

@@ -16,7 +16,7 @@ public class PresetEndpointTests(ApiFactory api)
         var preset = await Save(client, new PresetFieldsRequest(
             "wh40k", "Melee", "Captain", Points: 80, ModelCount: 1, Wargear: "Sword",
             Enhancements: [new("Relic", 20)], Notes: "Notes",
-            Datasheet: new DatasheetDto(Stats: [new("M", "6\""), new("T", "")])));
+            Datasheet: new DatasheetDto(StatLines: [new("", [new("M", "6\""), new("T", "")])])));
 
         Assert.Equal("wh40k", preset.GameSystemKey);
         Assert.Equal("Melee", preset.Name);
@@ -24,7 +24,7 @@ public class PresetEndpointTests(ApiFactory api)
         Assert.Equal(80, preset.Points);
         Assert.Equal("Sword", preset.Wargear);
         Assert.Equal("Relic", Assert.Single(preset.Enhancements).Name);
-        Assert.Equal("M", Assert.Single(preset.Datasheet!.Stats!).Label);
+        Assert.Equal("M", Assert.Single(Assert.Single(preset.Datasheet!.StatLines!).Stats!).Label);
     }
 
     [Fact]

@@ -12,7 +12,7 @@ public sealed class ArmyListConfiguration : IEntityTypeConfiguration<ArmyList>
         builder.Property(l => l.Name).IsRequired().HasMaxLength(120);
         builder.Property(l => l.GameSystemKey).IsRequired().HasMaxLength(100);
         builder.Property(l => l.FactionName).HasMaxLength(200);
-        builder.Property(l => l.Detachment).HasMaxLength(200);
+        builder.OwnsMany(l => l.Detachments, x => x.ToJson());
         builder.Property(l => l.Notes).HasMaxLength(4000);
         builder.HasIndex(l => l.UserId);
 
@@ -110,7 +110,6 @@ internal static class DatasheetMapping
         where TOwner : class
     {
         d.Ignore(x => x.IsEmpty);
-        d.OwnsMany(x => x.Stats);
         d.OwnsMany(x => x.StatLines, l => l.OwnsMany(x => x.Stats));
         d.OwnsMany(x => x.Abilities);
         d.OwnsMany(x => x.Weapons, w => w.OwnsMany(x => x.Stats));

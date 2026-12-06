@@ -17,7 +17,7 @@ namespace BattleLibrary.Tests.Api;
 [Collection(ApiCollection.Name)]
 public class McpEditToolTests(ApiFactory api)
 {
-    private static readonly string[] EditTools = ["create_army_list", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset"];
+    private static readonly string[] EditTools = ["create_army_list", "update_army_list", "set_detachment", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset"];
 
     [Fact]
     public async Task A_read_only_connection_sees_no_edit_tools_and_cannot_call_them()
@@ -44,7 +44,7 @@ public class McpEditToolTests(ApiFactory api)
         var tools = await mcp.ToolNamesAsync();
 
         Assert.All(EditTools, t => Assert.Contains(t, tools));
-        Assert.Equal(20, tools.Count);
+        Assert.Equal(22, tools.Count);
         Assert.DoesNotContain(tools, t => t.Contains("delete") || t.Contains("remove"));
     }
 
@@ -78,7 +78,7 @@ public class McpEditToolTests(ApiFactory api)
             enhancements = new[] { new { name = "Relic", points = 20 } },
             datasheet = new
             {
-                stats = new[] { new { label = "M", value = "6\"" }, new { label = "T", value = " " }, new { label = "A very long label", value = "4" } },
+                statLines = new[] { new { name = "", stats = new[] { new { label = "M", value = "6\"" }, new { label = "T", value = " " }, new { label = "A very long label", value = "4" } } } },
                 weapons = new[] { new { name = "Master-crafted bolter", type = "Ranged", stats = new[] { new { label = "A", value = "2" } }, keywords = new[] { "Rapid Fire 1" } } },
                 abilities = new[] { new { name = "Rites of Battle", text = "Once per battle round." } },
                 keywords = new[] { "Infantry", "INFANTRY", "Character" },
@@ -93,7 +93,7 @@ public class McpEditToolTests(ApiFactory api)
         Assert.Equal("Captain", stored.Name);
         Assert.Equal(100, stored.Cost);
         var sheet = stored.Datasheet!;
-        Assert.Equal([("M", "6\""), ("A very long ", "4")], sheet.Stats!.Select(s => (s.Label, s.Value)));
+        Assert.Equal([("M", "6\""), ("A very long ", "4")], Assert.Single(sheet.StatLines!).Stats!.Select(s => (s.Label, s.Value)));
         Assert.Equal("Ranged", Assert.Single(sheet.Weapons!).Type);
         Assert.Equal("Once per battle round.", Assert.Single(sheet.Abilities!).Text);
         Assert.Equal(["Infantry", "Character"], sheet.Keywords);
@@ -285,7 +285,7 @@ public class McpEditToolTests(ApiFactory api)
         var list = await user.CreateListAsync();
         var unitId = (await user.AddEntryAsync(list.Id, new EntryFieldsRequest(
             "Rubric Marines", Points: 100, Wargear: "Inferno boltguns",
-            Datasheet: new DatasheetDto(Stats: [new("M", "6\"")], Keywords: ["Infantry"])))).Entries[0].Id;
+            Datasheet: new DatasheetDto(StatLines: [new("", [new("M", "6\"")])], Keywords: ["Infantry"])))).Entries[0].Id;
 
         await mcp.CallOkAsync("set_stat_line", new { listId = list.Id, unitId, name = "Aspiring Sorcerer", stats = new[] { new { label = "W", value = "2" } } });
         await mcp.CallOkAsync("set_stat_line", new { listId = list.Id, unitId, name = "Familiar", stats = new[] { new { label = "M", value = "8\"" } } });
@@ -293,14 +293,71 @@ public class McpEditToolTests(ApiFactory api)
 
         var unit = Assert.Single((await user.GetListAsync(list.Id)).Entries);
         var sheet = unit.Datasheet!;
-        Assert.Equal(["aspiring sorcerer", "Familiar"], sheet.StatLines!.Select(l => l.Name));
-        Assert.Equal("3", Assert.Single(sheet.StatLines![0].Stats!).Value);
-        Assert.Equal("6\"", Assert.Single(sheet.Stats!).Value);
+        Assert.Equal(["", "aspiring sorcerer", "Familiar"], sheet.StatLines!.Select(l => l.Name));
+        Assert.Equal("3", Assert.Single(sheet.StatLines![1].Stats!).Value);
+        Assert.Equal("6\"", Assert.Single(sheet.StatLines![0].Stats!).Value);
         Assert.Equal(["Infantry"], sheet.Keywords);
         Assert.Equal((100, "Inferno boltguns"), (unit.Points, unit.Wargear));
 
         var blank = await mcp.CallAsync("set_stat_line", new { listId = list.Id, unitId, name = " ", stats = new[] { new { label = "W", value = "2" } } });
         Assert.True(blank.IsError);
+    }
+
+    [Fact]
+    public async Task Update_army_list_changes_only_the_fields_given()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var created = await mcp.CallOkAsync("create_army_list", new
+        {
+            name = "Coven",
+            gameSystemKey = "wh40k",
+            factionName = "Thousand Sons",
+            pointsLimit = 2000,
+            notes = "Keep",
+            detachments = new[] { new { name = "Grand Coven", points = 10 } },
+        });
+        var listId = created.GetProperty("id").GetGuid();
+        await user.AddEntryAsync(listId, new EntryFieldsRequest("Rubrics", Points: 100));
+
+        var result = await mcp.CallOkAsync("update_army_list", new { listId, name = "Renamed", notes = "" });
+
+        Assert.Equal(110, result.GetProperty("total").GetInt32());
+        var list = await user.GetListAsync(listId);
+        Assert.Equal(("Renamed", "Thousand Sons", 2000, (string?)null), (list.Name, list.FactionName, list.PointsLimit, list.Notes));
+        Assert.Equal(new DetachmentDto("Grand Coven", 10), Assert.Single(list.Detachments));
+        Assert.True(list.AiEdited);
+
+        await mcp.CallOkAsync("update_army_list", new { listId, detachments = new[] { new { name = "Changehost" }, new { name = "Warpmeld" } } });
+        Assert.Equal(["Changehost", "Warpmeld"], (await user.GetListAsync(listId)).Detachments.Select(d => d.Name));
+    }
+
+    [Fact]
+    public async Task Set_detachment_adds_or_replaces_one_by_name()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync();
+        await user.PutAsJsonAsync($"/api/lists/{list.Id}",
+                new ListFieldsRequest("Two", "wh40k", "Thousand Sons", [new("Grand Coven", 10)], 1000, "Notes"))
+            .AssertStatusAsync(HttpStatusCode.OK);
+
+        await mcp.CallOkAsync("set_detachment", new { listId = list.Id, name = "Warpmeld Pact", points = 20, rules = "Daemons count as Battleline." });
+        var result = await mcp.CallOkAsync("set_detachment", new { listId = list.Id, name = "grand coven", rules = "Once per battle." });
+
+        Assert.Equal(20, result.GetProperty("total").GetInt32());
+        var stored = await user.GetListAsync(list.Id);
+        Assert.Equal(
+            [new DetachmentDto("grand coven", null, "Once per battle."), new DetachmentDto("Warpmeld Pact", 20, "Daemons count as Battleline.")],
+            stored.Detachments);
+        Assert.Equal(("Two", "Thousand Sons", 1000, "Notes"), (stored.Name, stored.FactionName, stored.PointsLimit, stored.Notes));
+
+        var blank = await mcp.CallAsync("set_detachment", new { listId = list.Id, name = " " });
+        Assert.True(blank.IsError);
+        var stranger = await ConnectAsync(await api.NewUserAsync(), allowWrite: true);
+        Assert.True((await stranger.CallAsync("set_detachment", new { listId = list.Id, name = "Mine now" })).IsError);
+        Assert.True((await stranger.CallAsync("update_army_list", new { listId = list.Id, name = "Mine now" })).IsError);
+        Assert.Equal(2, (await user.GetListAsync(list.Id)).Detachments.Count);
     }
 
     [Fact]
@@ -388,13 +445,13 @@ public class McpEditToolTests(ApiFactory api)
             unitName = "Sergeant",
             presetName = "Melee",
             enhancements = new[] { new { name = "Relic", points = 10, text = "Re-roll one hit roll." } },
-            datasheet = new { stats = new[] { new { label = "APL", value = "3" } } },
+            datasheet = new { statLines = new[] { new { name = "", stats = new[] { new { label = "APL", value = "3" } } } } },
         });
 
         var preset = Assert.Single(await user.GetAsync("/api/presets?system=kill-team").ReadAsync<List<LoadoutPresetDto>>());
         Assert.Equal("Melee", preset.Name);
         Assert.Equal("Sergeant", preset.UnitName);
-        Assert.Equal("3", Assert.Single(preset.Datasheet!.Stats!).Value);
+        Assert.Equal("3", Assert.Single(Assert.Single(preset.Datasheet!.StatLines!).Stats!).Value);
         Assert.Equal("Re-roll one hit roll.", Assert.Single(preset.Enhancements).Text);
     }
 

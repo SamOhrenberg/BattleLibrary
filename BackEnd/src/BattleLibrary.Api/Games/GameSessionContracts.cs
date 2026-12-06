@@ -93,7 +93,8 @@ public sealed record ParticipantDto(
     int UnitsDestroyed,
     IReadOnlyList<UnitDto> Units,
     IReadOnlyList<RoundDto> Rounds,
-    IReadOnlyList<ActionDto> Actions);
+    IReadOnlyList<ActionDto> Actions,
+    IReadOnlyList<DetachmentDto> Detachments);
 
 public sealed record SessionDto(
     Guid Id,

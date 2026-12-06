@@ -1242,3 +1242,21 @@
   overflow-wrap: anywhere;
   white-space: pre-line;
 }
+/* Detachments above a seat's units; tapping one shows its rules. */
+.det-list {
+  margin-bottom: 10px;
+}
+.det-row {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.u-det-label {
+  flex: none;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.det-row .u-enh-text {
+  white-space: pre-line;
+}

@@ -3881,20 +3881,41 @@
   font-size: 0.85rem;
 }
 
-/* Units riding in a transport, boxed beneath it. */
-.embarked-units {
-  margin: 0 0 8px 8px;
+/* A transport and the units riding in it, boxed together. */
+.transport-unit {
+  margin: 8px 0;
   border: 1px dashed var(--accent);
   border-radius: 10px;
   overflow: hidden;
+  background: var(--surface-2, var(--bg));
 }
 
-.embarked-unit {
-  padding: 0 4px;
+.transport-unit > .entry-row {
+  background: var(--surface, var(--bg));
 }
 
-.embarked-unit + .embarked-unit {
+.transport-unit > .attached-unit {
+  margin: 8px;
+}
+
+.embarked-units {
+  padding: 0 8px 8px;
   border-top: 1px dashed var(--border);
+}
+
+.embarked-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 4px 0;
+}
+
+.embarked-unit > .entry-row {
+  margin-top: 8px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface, var(--bg));
 }
 
 /* Enhancement text, for reference. Clipped in the builder; the play view shows it all. */
@@ -3919,9 +3940,46 @@
 .play-transport {
   display: grid;
   gap: 10px;
+  padding: 10px;
+  border: 1px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 
 .play-embarked {
-  margin-left: 14px;
-  border-style: dashed;
+  display: grid;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+}
+/* Detachment cards in the list details: name, points, rules. */
+.detachments-field {
+  gap: 8px;
+}
+
+.list-details .ds-row .ds-grow {
+  min-width: 0;
+}
+
+.list-details .ds-row .ds-pts {
+  flex: 0 0 72px;
+  width: 72px;
+}
+
+.list-details .ds-card textarea {
+  resize: vertical;
+}
+
+.detachments-field .ds-add {
+  justify-self: start;
+}
+
+.play-detachments {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.play-detachment {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }

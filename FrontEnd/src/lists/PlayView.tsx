@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { createPortal } from 'react-dom'
 import { systemName, useGameSystems } from '../lib/gameSystems'
-import type { ArmyList, ListEntry } from '../lib/lists'
+import { detachmentNames, type ArmyList, type ListEntry } from '../lib/lists'
 import { OverflowMenu } from '../ui/OverflowMenu'
 import { entryTree, type EntryItem } from './entryTree'
 
@@ -21,7 +21,7 @@ export function PlayView({ list, context, onClose }: { list: ArmyList; context?:
   const sub = [
     context,
     list.factionName || systemName(list.gameSystemKey),
-    list.detachment,
+    detachmentNames(list),
     list.total > 0 ? `${list.total} pts` : null,
   ].filter(Boolean)
 
@@ -43,6 +43,20 @@ export function PlayView({ list, context, onClose }: { list: ArmyList; context?:
 
       {list.notes && <p className="play-notes">{list.notes}</p>}
 
+      {list.detachments.length > 0 && (
+        <div className="play-detachments">
+          {list.detachments.map((d, i) => (
+            <article className="play-card play-detachment" key={i}>
+              <div className="pc-head">
+                <h4>{d.name}</h4>
+                {d.points != null && <span className="pc-pts">{d.points} pts</span>}
+              </div>
+              {d.rules && <p className="pc-enh-text">{d.rules}</p>}
+            </article>
+          ))}
+        </div>
+      )}
+
       <div className="play-cards">
         {sections.map((section) => (
           <div className="play-force-section" key={section.force.id}>
@@ -51,8 +65,9 @@ export function PlayView({ list, context, onClose }: { list: ArmyList; context?:
               {section.items.map((item) =>
                 item.passengers.length > 0 ? (
                   <div className="play-transport" key={item.entry.id}>
+                    <span className="play-attached-label">Transport</span>
                     <PlayGroup item={item} />
-                    <div className="play-attached play-embarked">
+                    <div className="play-embarked">
                       <span className="play-attached-label">Embarked</span>
                       {item.passengers.map((p) => (
                         <PlayGroup key={p.entry.id} item={p} />

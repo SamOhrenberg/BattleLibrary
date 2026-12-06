@@ -13,7 +13,10 @@ public class ArmyList : Entity
     public string GameSystemKey { get; set; } = GameSystems.Other;
 
     public string FactionName { get; set; } = string.Empty;
-    public string? Detachment { get; set; }
+
+    // In the order the player lists them.
+    public List<ListDetachment> Detachments { get; set; } = [];
+
     public int? PointsLimit { get; set; }
     public string? Notes { get; set; }
 

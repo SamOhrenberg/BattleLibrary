@@ -7,6 +7,7 @@ import {
   attachEntry,
   embarkEntry,
   deleteList,
+  detachmentNames,
   entryFields,
   removeEntry,
   removeForce,
@@ -28,6 +29,7 @@ import { PlayView } from './PlayView'
 import { UnitForm, type UnitFormResult } from './UnitForm'
 import { entryTree, itemEntries, itemIds, type EntryItem } from './entryTree'
 import { AiTags } from '../ui/AiTags'
+import './datasheet.css'
 
 interface Props {
   initial: ArmyList
@@ -35,23 +37,39 @@ interface Props {
   onDeleted: () => void
 }
 
+interface DetachmentDraft {
+  name: string
+  points: string
+  rules: string
+}
+
 interface Details {
   name: string
   gameSystemKey: string
   factionName: string
-  detachment: string
+  detachments: DetachmentDraft[]
   pointsLimit: string
   notes: string
 }
 
+const blankDetachment: DetachmentDraft = { name: '', points: '', rules: '' }
+
+// A list always shows at least one detachment to fill in.
 const detailsOf = (l: ArmyList): Details => ({
   name: l.name,
   gameSystemKey: l.gameSystemKey,
   factionName: l.factionName,
-  detachment: l.detachment ?? '',
+  detachments: l.detachments.length
+    ? l.detachments.map((d) => ({ name: d.name, points: d.points?.toString() ?? '', rules: d.rules ?? '' }))
+    : [blankDetachment],
   pointsLimit: l.pointsLimit?.toString() ?? '',
   notes: l.notes ?? '',
 })
+
+const toNumber = (s: string) => {
+  const n = parseInt(s, 10)
+  return Number.isNaN(n) ? null : n
+}
 
 const sumPoints = (entries: ListEntry[]) => entries.reduce((n, x) => n + x.cost, 0)
 
@@ -119,14 +137,13 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     const key = JSON.stringify(next)
     if (key === lastSaved.current) return
     lastSaved.current = key
-    const limit = parseInt(next.pointsLimit, 10)
     const saved = await run(() =>
       updateList(list.id, {
         name: next.name,
         gameSystemKey: next.gameSystemKey,
         factionName: next.factionName,
-        detachment: next.detachment,
-        pointsLimit: Number.isNaN(limit) ? null : limit,
+        detachments: next.detachments.map((d) => ({ name: d.name, points: toNumber(d.points), rules: d.rules || null })),
+        pointsLimit: toNumber(next.pointsLimit),
         notes: next.notes,
       }),
     )
@@ -394,6 +411,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
       <div className="custom-list">
         {items.map((item, i) => {
           const aboard = sumPoints(item.passengers.flatMap(itemEntries))
+          const total = sumPoints(itemEntries(item))
           return (
             <div className="custom-item" key={item.entry.id}>
               <div className="reorder">
@@ -417,19 +435,27 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
                 </button>
               </div>
               <div className="custom-body">
-                {renderGroup(item)}
-                {item.passengers.length > 0 && (
-                  <div className="embarked-units">
+                {item.passengers.length > 0 ? (
+                  <div className="transport-unit">
                     <div className="attached-head">
-                      <span className="attached-label">Embarked</span>
-                      {aboard > 0 && <span className="attached-pts">{aboard} pts</span>}
+                      <span className="attached-label">Transport</span>
+                      {total > 0 && <span className="attached-pts">{total} pts</span>}
                     </div>
-                    {item.passengers.map((p) => (
-                      <div className="embarked-unit" key={p.entry.id}>
-                        {renderGroup(p)}
+                    {renderGroup(item)}
+                    <div className="embarked-units">
+                      <div className="embarked-head">
+                        <span className="attached-label">Embarked</span>
+                        {aboard > 0 && <span className="attached-pts">{aboard} pts</span>}
                       </div>
-                    ))}
+                      {item.passengers.map((p) => (
+                        <div className="embarked-unit" key={p.entry.id}>
+                          {renderGroup(p)}
+                        </div>
+                      ))}
+                    </div>
                   </div>
+                ) : (
+                  renderGroup(item)
                 )}
               </div>
             </div>
@@ -439,7 +465,15 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     )
   }
 
-  const subtitle = [system.name, list.factionName, list.detachment].filter(Boolean).join(' · ')
+  const subtitle = [system.name, list.factionName, detachmentNames(list)].filter(Boolean).join(' · ')
+
+  const setDetachment = (i: number, patch: Partial<DetachmentDraft>) =>
+    setDetails((d) => ({ ...d, detachments: d.detachments.map((x, j) => (j === i ? { ...x, ...patch } : x)) }))
+  const changeDetachments = (detachments: DetachmentDraft[]) => {
+    const next = { ...details, detachments }
+    setDetails(next)
+    void saveDetails(next)
+  }
 
   return (
     <section className="card builder-card">
@@ -532,15 +566,61 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
                 onBlur={() => void saveDetails()}
               />
             </label>
-            <label className="setup-field">
-              <span>{system.detachmentLabel}</span>
-              <input
-                value={details.detachment}
-                maxLength={200}
-                onChange={(e) => setDetails((d) => ({ ...d, detachment: e.target.value }))}
-                onBlur={() => void saveDetails()}
-              />
-            </label>
+          </div>
+          <div className="setup-field detachments-field">
+            <span>{details.detachments.length > 1 ? `${system.detachmentLabel}s` : system.detachmentLabel}</span>
+            {details.detachments.map((d, i) => (
+              <div className="ds-card" key={i}>
+                <div className="ds-row">
+                  <input
+                    className="ds-grow"
+                    value={d.name}
+                    maxLength={200}
+                    placeholder="Name"
+                    aria-label={`${system.detachmentLabel} name`}
+                    onChange={(e) => setDetachment(i, { name: e.target.value })}
+                    onBlur={() => void saveDetails()}
+                  />
+                  <input
+                    className="ds-pts"
+                    inputMode="numeric"
+                    value={d.points}
+                    placeholder="Pts"
+                    aria-label={`${system.detachmentLabel} points`}
+                    onChange={(e) => setDetachment(i, { points: e.target.value.replace(/[^0-9]/g, '') })}
+                    onBlur={() => void saveDetails()}
+                  />
+                  {details.detachments.length > 1 && (
+                    <button
+                      type="button"
+                      className="icon-btn ds-x"
+                      aria-label={`Remove ${system.detachmentLabel.toLowerCase()}`}
+                      onClick={() => changeDetachments(details.detachments.filter((_, j) => j !== i))}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                <textarea
+                  rows={3}
+                  value={d.rules}
+                  maxLength={4000}
+                  placeholder="Rules (optional)"
+                  aria-label={`${system.detachmentLabel} rules`}
+                  onChange={(e) => setDetachment(i, { rules: e.target.value })}
+                  onBlur={() => void saveDetails()}
+                />
+              </div>
+            ))}
+            {details.detachments.length < 10 && (
+              <button
+                type="button"
+                className="link-button ds-add"
+                onClick={() => setDetails((d) => ({ ...d, detachments: [...d.detachments, blankDetachment] }))}
+              >
+                + {system.detachmentLabel}
+              </button>
+            )}
           </div>
           <label className="setup-field">
             <span>Notes</span>

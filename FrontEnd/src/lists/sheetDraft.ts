@@ -3,7 +3,6 @@ import { weaponColumns, type GameSystem } from '../lib/gameSystems'
 
 // Editable copy of a datasheet. Keyword lists stay as typed text until saved.
 export interface SheetDraft {
-  stats: DatasheetStat[]
   statLines: { name: string; stats: DatasheetStat[] }[]
   weapons: WeaponDraft[]
   abilities: { name: string; text: string }[]
@@ -36,8 +35,10 @@ function withDefaults(saved: DatasheetStat[], labels: string[]): DatasheetStat[]
 
 export function sheetDraftFrom(sheet: Datasheet | null | undefined, enhancements: Enhancement[], system: GameSystem): SheetDraft {
   return {
-    stats: withDefaults(sheet?.stats ?? [], system.unitStats),
-    statLines: (sheet?.statLines ?? []).map((l) => ({ name: l.name, stats: withDefaults(l.stats, system.unitStats) })),
+    // A sheet with no stat lines starts with one, in the system's columns.
+    statLines: sheet?.statLines?.length
+      ? sheet.statLines.map((l) => ({ name: l.name, stats: withDefaults(l.stats, system.unitStats) }))
+      : [{ name: '', stats: blankStats(system.unitStats) }],
     weapons: (sheet?.weapons ?? []).map((w) => ({
       name: w.name,
       type: w.type,
@@ -57,7 +58,6 @@ const filledStats = (stats: DatasheetStat[]) =>
 // The datasheet to save, or null when nothing was filled in.
 export function sheetFromDraft(d: SheetDraft): Datasheet | null {
   const sheet: Datasheet = {
-    stats: filledStats(d.stats),
     statLines: d.statLines
       .map((l) => ({ name: l.name.trim(), stats: filledStats(l.stats) }))
       .filter((l) => l.stats.length > 0),
@@ -71,7 +71,7 @@ export function sheetFromDraft(d: SheetDraft): Datasheet | null {
     factionKeywords: splitKeywords(d.factionKeywords),
   }
   const empty =
-    sheet.stats.length + sheet.statLines!.length + sheet.weapons.length + sheet.abilities.length + sheet.keywords.length + sheet.factionKeywords.length === 0
+    sheet.statLines.length + sheet.weapons.length + sheet.abilities.length + sheet.keywords.length + sheet.factionKeywords.length === 0
   return empty ? null : sheet
 }
 

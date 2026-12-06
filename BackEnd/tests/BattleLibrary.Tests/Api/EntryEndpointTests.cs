@@ -49,7 +49,7 @@ public class EntryEndpointTests(ApiFactory api)
         var client = await api.NewUserAsync();
         var list = await client.CreateListAsync();
         var sheet = new DatasheetDto(
-            Stats: [new("M", "6\""), new("T", " "), new("A very long label", "4"), new("", "3+")],
+            StatLines: [new("", [new("M", "6\""), new("T", " "), new("A very long label", "4"), new("", "3+")])],
             Weapons:
             [
                 new("Bolt rifle", "Ranged", [new("A", "2"), new("S", "")], ["Assault", "assault", " "]),
@@ -61,7 +61,7 @@ public class EntryEndpointTests(ApiFactory api)
 
         var stored = Assert.Single((await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Squad", Datasheet: sheet))).Entries).Datasheet!;
 
-        Assert.Equal([("M", "6\""), ("A very long ", "4"), ("", "3+")], stored.Stats!.Select(s => (s.Label, s.Value)));
+        Assert.Equal([("M", "6\""), ("A very long ", "4"), ("", "3+")], Assert.Single(stored.StatLines!).Stats!.Select(s => (s.Label, s.Value)));
         var weapon = Assert.Single(stored.Weapons!);
         Assert.Equal("Bolt rifle", weapon.Name);
         Assert.Equal("Ranged", weapon.Type);
@@ -77,7 +77,7 @@ public class EntryEndpointTests(ApiFactory api)
     {
         var client = await api.NewUserAsync();
         var list = await client.CreateListAsync();
-        var blank = new DatasheetDto(Stats: [new("M", " ")], Weapons: [new(" ")], Keywords: [" "]);
+        var blank = new DatasheetDto(StatLines: [new("", [new("M", " ")])], Weapons: [new(" ")], Keywords: [" "]);
 
         var after = await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Squad", Datasheet: blank));
 
@@ -280,6 +280,32 @@ public class EntryEndpointTests(ApiFactory api)
         Assert.Equal("Relic", unit.EnhancementName);
         Assert.Equal(new EnhancementDto("Relic", 15, "Once per battle."), Assert.Single(unit.Enhancements));
         Assert.Equal("Familiar", Assert.Single(unit.Datasheet!.StatLines!).Name);
+    }
+
+    [Fact]
+    public async Task Live_games_copy_the_lists_detachments_until_the_list_is_cleared()
+    {
+        var client = await api.NewUserAsync();
+        var list = await client.CreateListAsync();
+        await client.PutAsJsonAsync($"/api/lists/{list.Id}",
+                new ListFieldsRequest("List", "wh40k", null, [new("Grand Coven", 15, "Once per battle."), new("Warpmeld Pact")], null, null))
+            .AssertStatusAsync(HttpStatusCode.OK);
+        var session = await client.PostAsJsonAsync("/api/game-sessions", new CreateSessionRequest(null, "wh40k", null, null, null))
+            .ReadAsync<SessionDto>(HttpStatusCode.Created);
+
+        var picked = await client.PostAsJsonAsync($"/api/game-sessions/{session.Id}/list", new SetListRequest(list.Id))
+            .ReadAsync<SessionDto>();
+        await client.PutAsJsonAsync($"/api/lists/{list.Id}", new ListFieldsRequest("List", "wh40k", null, [new("Changed")], null, null))
+            .AssertStatusAsync(HttpStatusCode.OK);
+
+        DetachmentDto[] expected = [new("Grand Coven", 15, "Once per battle."), new("Warpmeld Pact")];
+        Assert.Equal(expected, picked.Participants[0].Detachments);
+        var reloaded = await client.GetAsync($"/api/game-sessions/{session.Id}").ReadAsync<SessionDto>();
+        Assert.Equal(expected, reloaded.Participants[0].Detachments);
+
+        var cleared = await client.PostAsJsonAsync($"/api/game-sessions/{session.Id}/list", new SetListRequest(null))
+            .ReadAsync<SessionDto>();
+        Assert.Empty(cleared.Participants[0].Detachments);
     }
 
     [Fact]

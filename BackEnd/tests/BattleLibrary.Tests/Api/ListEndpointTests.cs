@@ -36,13 +36,13 @@ public class ListEndpointTests(ApiFactory api)
         var client = await api.NewUserAsync();
 
         var list = await client.PostAsJsonAsync("/api/lists", new ListFieldsRequest(
-                new string('x', 300), "kill-team", "  Faction  ", "Detachment", 500, "Notes"))
+                new string('x', 300), "kill-team", "  Faction  ", [new("Detachment")], 500, "Notes"))
             .ReadAsync<ArmyListDto>(HttpStatusCode.Created);
 
         Assert.Equal(120, list.Name.Length);
         Assert.Equal("kill-team", list.GameSystemKey);
         Assert.Equal("Faction", list.FactionName);
-        Assert.Equal("Detachment", list.Detachment);
+        Assert.Equal("Detachment", Assert.Single(list.Detachments).Name);
         Assert.Equal(500, list.PointsLimit);
         Assert.Equal("Notes", list.Notes);
     }
@@ -59,9 +59,31 @@ public class ListEndpointTests(ApiFactory api)
 
         Assert.Equal("Renamed", updated.Name);
         Assert.Equal("kill-team", updated.GameSystemKey);
-        Assert.Null(updated.Detachment);
+        Assert.Empty(updated.Detachments);
         Assert.Null(updated.PointsLimit);
         Assert.Equal("Renamed", (await client.GetListAsync(list.Id)).Name);
+    }
+
+    [Fact]
+    public async Task Detachments_are_trimmed_clipped_and_add_to_the_total()
+    {
+        var client = await api.NewUserAsync();
+        var list = await client.CreateListAsync();
+        await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Squad", Points: 100));
+
+        var updated = await client.PutAsJsonAsync($"/api/lists/{list.Id}", new ListFieldsRequest(
+                "List", "wh40k", null,
+                [new("  Grand Coven  ", 15, "  Rules text  "), new(" ", null, " "), new(new string('d', 300), Rules: new string('r', 5000)), new("Free")],
+                null, null))
+            .ReadAsync<ArmyListDto>();
+
+        Assert.Equal(["Grand Coven", new string('d', 200), "Free"], updated.Detachments.Select(d => d.Name));
+        Assert.Equal((15, "Rules text"), (updated.Detachments[0].Points, updated.Detachments[0].Rules));
+        Assert.Equal(4000, updated.Detachments[1].Rules!.Length);
+        Assert.Null(updated.Detachments[2].Points);
+        Assert.Equal(115, updated.Total);
+        var summary = Assert.Single(await client.GetAsync("/api/lists").ReadAsync<List<ArmyListSummaryDto>>());
+        Assert.Equal(115, summary.Total);
     }
 
     [Fact]
@@ -147,10 +169,13 @@ public class ListEndpointTests(ApiFactory api)
     {
         var client = await api.NewUserAsync();
         var list = await client.CreateListAsync("Original");
+        await client.PutAsJsonAsync($"/api/lists/{list.Id}",
+                new ListFieldsRequest("Original", "wh40k", null, [new("Coven", 10, "Rules")], null, null))
+            .AssertStatusAsync(HttpStatusCode.OK);
         var second = await client.PostAsJsonAsync($"/api/lists/{list.Id}/forces", new ForceFieldsRequest("Allies"))
             .ReadAsync<ArmyListDto>();
         var alliesId = second.Forces[1].Id;
-        var sheet = new DatasheetDto(Stats: [new("M", "6\"")], Keywords: ["Infantry"]);
+        var sheet = new DatasheetDto(StatLines: [new("", [new("M", "6\"")])], Keywords: ["Infantry"]);
         var leaderId = (await client.AddEntryAsync(list.Id, new EntryFieldsRequest(
             "Leader", Points: 80, Enhancements: [new("Relic", 20)], ForceId: alliesId, Datasheet: sheet))).Entries[0].Id;
         var squadId = (await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Squad", Points: 100)))
@@ -165,7 +190,8 @@ public class ListEndpointTests(ApiFactory api)
 
         Assert.NotEqual(list.Id, copy.Id);
         Assert.Equal("Original (copy)", copy.Name);
-        Assert.Equal(200, copy.Total);
+        Assert.Equal(210, copy.Total);
+        Assert.Equal(new DetachmentDto("Coven", 10, "Rules"), Assert.Single(copy.Detachments));
         Assert.Equal(["Main", "Allies"], copy.Forces.Select(f => f.Name));
         Assert.DoesNotContain(copy.Forces, f => second.Forces.Any(o => o.Id == f.Id));
 
@@ -175,7 +201,7 @@ public class ListEndpointTests(ApiFactory api)
         Assert.True(leader.IsWarlord);
         Assert.Equal(copy.Forces[1].Id, leader.ForceId);
         Assert.Equal("Relic", Assert.Single(leader.Enhancements).Name);
-        Assert.Equal("6\"", Assert.Single(leader.Datasheet!.Stats!).Value);
+        Assert.Equal("6\"", Assert.Single(Assert.Single(leader.Datasheet!.StatLines!).Stats!).Value);
         Assert.Equal(leader.Id, squad.AttachedToEntryId);
         Assert.Equal(leader.ForceId, squad.ForceId);
 

@@ -12,14 +12,15 @@ interface Props {
   onChange: (next: SheetDraft) => void
 }
 
-// Collapsible sections for enhancements, stat line, weapons, abilities and keywords.
+// Collapsible sections for enhancements, stat lines, weapons, abilities and keywords.
 export function DatasheetEditor({ system, draft, onChange }: Props) {
   const patch = (p: Partial<SheetDraft>) => onChange({ ...draft, ...p })
   const setAt = <T,>(items: T[], i: number, value: T) => items.map((x, j) => (j === i ? value : x))
   const dropAt = <T,>(items: T[], i: number) => items.filter((_, j) => j !== i)
 
   const filled = (stats: DatasheetStat[]) => stats.some((s) => s.value.trim())
-  const statCount = (filled(draft.stats) ? 1 : 0) + draft.statLines.filter((l) => filled(l.stats)).length
+  const statCount = draft.statLines.filter((l) => filled(l.stats)).length
+  const multiLine = draft.statLines.length > 1
   const kwCount = splitKeywords(draft.keywords).length + splitKeywords(draft.factionKeywords).length
 
   return (
@@ -66,7 +67,6 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
       </Section>
 
       <Section title="Stat lines" count={statCount}>
-        <StatGrid stats={draft.stats} onChange={(stats) => patch({ stats })} />
         {draft.statLines.map((l, i) => (
           <div className="ds-card" key={i}>
             <div className="ds-row">
@@ -74,7 +74,7 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
                 className="ds-grow"
                 value={l.name}
                 maxLength={120}
-                placeholder="Model, e.g. Aspiring Sorcerer"
+                placeholder={multiLine ? 'Model, e.g. Aspiring Sorcerer' : 'Name (optional)'}
                 aria-label="Stat line name"
                 onChange={(ev) => patch({ statLines: setAt(draft.statLines, i, { ...l, name: ev.target.value }) })}
               />
@@ -90,23 +90,17 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
             </button>
           </div>
         ))}
-        <div className="ds-add-row">
-          <button
-            type="button"
-            className="link-button ds-add"
-            onClick={() => patch({ stats: [...draft.stats, { label: '', value: '' }] })}
-          >
-            + Stat
-          </button>
-          <button
-            type="button"
-            className="link-button ds-add"
-            // A new line takes the unit's own columns, custom ones included.
-            onClick={() => patch({ statLines: [...draft.statLines, { name: '', stats: blankStats(draft.stats.map((s) => s.label)) }] })}
-          >
-            + Named stat line
-          </button>
-        </div>
+        <button
+          type="button"
+          className="link-button ds-add"
+          // A new line takes the first line's columns, custom ones included.
+          onClick={() => {
+            const labels = draft.statLines[0]?.stats.map((s) => s.label) ?? system.unitStats
+            patch({ statLines: [...draft.statLines, { name: '', stats: blankStats(labels) }] })
+          }}
+        >
+          + Stat line
+        </button>
       </Section>
 
       <Section title="Weapons" count={draft.weapons.length}>

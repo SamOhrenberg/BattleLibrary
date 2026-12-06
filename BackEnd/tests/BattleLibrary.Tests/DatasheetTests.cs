@@ -28,7 +28,7 @@ public class DatasheetTests
     {
         var source = new Datasheet
         {
-            Stats = [new() { Label = "M", Value = "14\"" }],
+            StatLines = [new() { Stats = [new() { Label = "M", Value = "14\"" }] }],
             Weapons = [new() { Name = "Gaze", Stats = [new() { Label = "S", Value = "11" }], Keywords = ["Psychic"] }],
             Abilities = [new() { Name = "Time Flux", Text = "Adds 2\" to Move." }],
             Keywords = ["Monster"],
@@ -36,12 +36,12 @@ public class DatasheetTests
         };
 
         var copy = source.Copy();
-        copy.Stats[0].Value = "12\"";
+        copy.StatLines[0].Stats[0].Value = "12\"";
         copy.Weapons[0].Stats[0].Value = "10";
         copy.Weapons[0].Keywords.Add("Blast");
         copy.Keywords.Clear();
 
-        Assert.Equal("14\"", source.Stats[0].Value);
+        Assert.Equal("14\"", source.StatLines[0].Stats[0].Value);
         Assert.Equal("11", source.Weapons[0].Stats[0].Value);
         Assert.Single(source.Weapons[0].Keywords);
         Assert.Single(source.Keywords);

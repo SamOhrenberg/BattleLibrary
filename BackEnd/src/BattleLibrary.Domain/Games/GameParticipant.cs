@@ -28,6 +28,10 @@ public class GameParticipant : Entity
     public string? FactionName { get; set; }
 
     public List<GameUnit> Units { get; set; } = [];
+
+    // Copied from the list with the units, so later list edits don't change play.
+    public List<ListDetachment> Detachments { get; set; } = [];
+
     public List<GameRoundRecord> Rounds { get; set; } = [];
     public List<GameAction> Actions { get; set; } = [];
 }

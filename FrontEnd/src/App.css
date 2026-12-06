@@ -23,9 +23,10 @@ body {
   max-width: 1040px;
   margin: 0 auto;
   /* Mobile-first: tighter gutters that respect notches; roomier on wider screens.
+     The installed app draws under the status bar, so the top clears that inset.
      Extra bottom room clears the fixed bottom nav on phones. */
-  padding: 24px max(16px, env(safe-area-inset-right)) calc(76px + env(safe-area-inset-bottom))
-    max(16px, env(safe-area-inset-left));
+  padding: calc(24px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    calc(76px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   display: grid;
   /* Constrain the track to available width (not max-content) so wide content
      like the detachment chips wraps instead of overflowing the viewport. */
@@ -35,7 +36,7 @@ body {
 
 @media (min-width: 640px) {
   .app {
-    padding: 40px 24px;
+    padding: calc(40px + env(safe-area-inset-top)) 24px 40px;
     gap: 24px;
   }
 }

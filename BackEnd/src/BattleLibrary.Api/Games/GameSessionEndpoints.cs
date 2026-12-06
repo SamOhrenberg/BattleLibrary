@@ -307,6 +307,7 @@ public static class GameSessionEndpoints
             mine.ArmyListId = null;
             mine.FactionName = null;
             mine.Units = [];
+            mine.Detachments = [];
         }
         else
         {
@@ -342,6 +343,7 @@ public static class GameSessionEndpoints
             mine.ArmyListId = list.Id;
             mine.FactionName = list.FactionName;
             mine.Units = units;
+            mine.Detachments = [.. list.Detachments.Select(d => d.Copy())];
             if (session.GameSystemKey.Length == 0 && list.GameSystemKey != GameSystems.Other)
             {
                 session.UseSystem(await db.GameSystems.FirstOrDefaultAsync(s => s.Key == list.GameSystemKey, ct));
@@ -999,7 +1001,8 @@ public static class GameSessionEndpoints
             currentCp,
             units.Count,
             units.Count(u => u.Destroyed),
-            units, rounds, actions);
+            units, rounds, actions,
+            [.. (p.Detachments ?? []).Select(d => new DetachmentDto(d.Name, d.Points, d.Rules))]);
     }
 
     private static Guid? Me(ClaimsPrincipal principal) =>

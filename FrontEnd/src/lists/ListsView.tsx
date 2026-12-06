@@ -371,7 +371,7 @@ function CreateForm({ onCreated, onCancel }: { onCreated: (list: ArmyList) => vo
         name,
         gameSystemKey: systemKey,
         factionName: faction,
-        detachment,
+        detachments: detachment.trim() ? [{ name: detachment, points: null, rules: null }] : [],
         pointsLimit: Number.isNaN(parsed) ? null : parsed,
       })
       onCreated(list)

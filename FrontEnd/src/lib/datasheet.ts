@@ -5,7 +5,7 @@ export interface DatasheetStat {
   value: string
 }
 
-// A named stat line beside the unit's own, e.g. a sergeant's profile.
+// A stat line; named when models have their own profile, e.g. a sergeant.
 export interface DatasheetStatLine {
   name: string
   stats: DatasheetStat[]
@@ -26,8 +26,7 @@ export interface DatasheetAbility {
 }
 
 export interface Datasheet {
-  stats: DatasheetStat[]
-  statLines?: DatasheetStatLine[]
+  statLines: DatasheetStatLine[]
   weapons: DatasheetWeapon[]
   abilities: DatasheetAbility[]
   keywords: string[]
@@ -41,13 +40,12 @@ export interface Enhancement {
   text?: string | null
 }
 
-export const emptyDatasheet = (): Datasheet => ({ stats: [], statLines: [], weapons: [], abilities: [], keywords: [], factionKeywords: [] })
+export const emptyDatasheet = (): Datasheet => ({ statLines: [], weapons: [], abilities: [], keywords: [], factionKeywords: [] })
 
 export function isEmptyDatasheet(d: Datasheet | null | undefined): boolean {
   return (
     !d ||
-    (d.stats.every((s) => !s.value.trim()) &&
-      (d.statLines ?? []).length === 0 &&
+    ((d.statLines ?? []).every((l) => l.stats.every((s) => !s.value.trim())) &&
       d.weapons.length === 0 &&
       d.abilities.length === 0 &&
       d.keywords.length === 0 &&
