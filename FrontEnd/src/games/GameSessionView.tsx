@@ -162,7 +162,12 @@ function SetupView({
   const invitedCount = session.participants.filter((p) => p.status === 'Invited').length
   // Mirrors the server's start check so a disabled Start explains itself. Lists
   // are optional: a side without one adds units as it plays.
-  const notReady = acceptedCount < 2 ? 'Needs at least two players who have accepted.' : null
+  const notReady =
+    acceptedCount < 2
+      ? 'Needs at least two players who have accepted.'
+      : !session.firstParticipantId
+        ? 'Pick who goes first.'
+        : null
 
   useEffect(() => {
     if (me && me.status === 'Accepted') getLists().then(setLists).catch(() => {})
@@ -714,25 +719,19 @@ function ActiveView({
             key={`mission-${seat.id}-${seat.mission ?? ''}`}
             initial={seat.mission ?? ''}
             label={seat.isMe ? 'Your mission' : `${seat.username}'s mission`}
-            placeholder="Your mission (optional)"
+            placeholder="Mission (optional)"
             maxLength={120}
             onSave={(v) => act(() => setSessionMission(session.id, v || null, target))}
           />
         </div>
 
-        <div className="score-grid">
-          <div className="score-cell">
-            <span className="cell-label">Primary</span>
-            {current.primaries.length === 0 ? (
-              <Stepper value={current.primaryScore} min={0} onChange={(v) => commit(round, { ...current, primaryScore: v })} />
-            ) : (
-              <span className="cell-derived">{current.primaryScore}</span>
-            )}
-          </div>
-          <div className="score-cell">
-            <span className="cell-label">CP now</span>
-            <span className="cell-derived">{seat.currentCp}</span>
-          </div>
+        <div className="score-cell">
+          <span className="cell-label">Primary</span>
+          {current.primaries.length === 0 ? (
+            <Stepper value={current.primaryScore} min={0} onChange={(v) => commit(round, { ...current, primaryScore: v })} />
+          ) : (
+            <span className="cell-derived">{current.primaryScore}</span>
+          )}
         </div>
 
         {current.primaries.length > 0 && (
@@ -766,6 +765,10 @@ function ActiveView({
           </>
         )}
 
+        <div className="sub-head">
+          <span className="cell-label">Command points</span>
+          <span className="round-total">CP now: <b>{seat.currentCp}</b></span>
+        </div>
         <ul className="cp-turns" aria-label={`CP in round ${round}`}>
           {cpRows(session, current.turns).map((t) => {
             const now = round === session.currentRound && t.turnOf != null && t.turnOf === session.turnParticipantId
@@ -773,11 +776,11 @@ function ActiveView({
               <li key={t.turnOf ?? 'round'} className={`cp-turn${now ? ' now' : ''}`}>
                 <span className="cell-label">{turnLabel(session, t.turnOf)}</span>
                 <span className="cp-pair">
-                  <span className="cp-tag">Gained</span>
+                  <span className="cp-tag">CP gained</span>
                   <Stepper value={t.gained} onChange={(v) => setTurn(t.turnOf, { gained: v })} />
                 </span>
                 <span className="cp-pair">
-                  <span className="cp-tag">Lost</span>
+                  <span className="cp-tag">CP lost</span>
                   <Stepper value={t.lost} onChange={(v) => setTurn(t.turnOf, { lost: v })} />
                 </span>
               </li>
@@ -861,19 +864,20 @@ function GameOptions({
   session: GameSession
   act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
 }) {
-  const order = session.turnOrder
-    .map((id) => session.participants.find((p) => p.id === id))
-    .filter((p): p is SessionParticipant => p != null)
-  const first = order[0]
+  const seats = session.participants
+    .filter((p) => p.status === 'Accepted')
+    .sort((a, b) => a.seat - b.seat)
+  const first = seats.find((p) => p.id === session.firstParticipantId) ?? null
+  // Who goes first is picked by the host during setup and fixed from the start.
+  const picking = session.isHost && session.status === 'Setup' && seats.length >= 2
   const canPhase = session.isHost && session.phases.length > 0
-  if (order.length < 2 && !canPhase) return null
-  if (!session.isHost) {
-    return <p className="game-first-note">{first.isMe ? 'You go first' : `${first.username} goes first`}</p>
-  }
-  const seats = [...order].sort((a, b) => a.seat - b.seat)
+  const note = first
+    ? first.isMe ? 'You go first' : `${first.username} goes first`
+    : session.status === 'Setup' && seats.length >= 2 ? 'The host picks who goes first' : null
+  if (!picking && !canPhase && !note) return null
   return (
     <div className="game-options">
-      {order.length >= 2 && (
+      {picking ? (
         <div className="first-picker" role="radiogroup" aria-label="Goes first">
           <span className="cell-label">Goes first</span>
           <div className="first-chips">
@@ -882,10 +886,10 @@ function GameOptions({
                 key={p.id}
                 type="button"
                 role="radio"
-                aria-checked={p.id === first.id}
-                className={`seat-chip ${p.id === first.id ? 'active' : ''}`}
+                aria-checked={p.id === first?.id}
+                className={`seat-chip ${p.id === first?.id ? 'active' : ''}`}
                 onClick={() => {
-                  if (p.id !== first.id) void act(() => setSessionOptions(session.id, { firstParticipantId: p.id }))
+                  if (p.id !== first?.id) void act(() => setSessionOptions(session.id, { firstParticipantId: p.id }))
                 }}
               >
                 {p.isMe ? 'You' : p.username}
@@ -893,6 +897,8 @@ function GameOptions({
             ))}
           </div>
         </div>
+      ) : (
+        note && <p className="game-first-note">{note}</p>
       )}
       {canPhase && (
         <label className="game-check">

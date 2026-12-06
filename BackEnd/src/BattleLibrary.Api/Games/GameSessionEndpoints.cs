@@ -451,6 +451,10 @@ public static class GameSessionEndpoints
         {
             return Problem("participants", "At least two players must accept before starting.");
         }
+        if (!players.Any(p => p.Id == session.FirstParticipantId))
+        {
+            return Problem("firstParticipantId", "Choose who goes first.");
+        }
 
         // Picks up any edits to the system made while the game was being set up.
         if (session.GameSystemKey.Length > 0)
@@ -559,6 +563,10 @@ public static class GameSessionEndpoints
         }
         if (request.FirstParticipantId is { } first)
         {
+            if (session.Status != GameSessionStatus.Setup)
+            {
+                return Problem("firstParticipantId", "Who goes first is set before the game starts.");
+            }
             if (!session.Participants.Any(p => p.Id == first && p.Status == ParticipantStatus.Accepted))
             {
                 return Problem("firstParticipantId", "Pick a player in this game.");
@@ -1038,10 +1046,12 @@ public static class GameSessionEndpoints
         var structure = GamePhases.For(s);
         var order = s.TurnOrder();
         Guid? turnParticipantId = s.Status == GameSessionStatus.Active ? s.TurnOf() : null;
+        // Null until the host picks a player who is still in the game.
+        Guid? firstId = order.Any(p => p.Id == s.FirstParticipantId) ? s.FirstParticipantId : null;
         return new SessionDto(
             s.Id, s.Name, s.GameSystemKey, s.PointsLimit, s.BattleSize, s.StartingCp, s.Status.ToString(), s.CurrentRound,
             s.MaxRounds, s.Phases, s.PerPlayerTurns, s.TrackPhases, s.CurrentPhase, turnParticipantId,
-            [.. order.Select(p => p.Id)],
+            firstId, [.. order.Select(p => p.Id)],
             s.CreatedByUserId, s.CreatedByUserId == me, MaxParticipants,
             s.StartedAt, s.FinishedAt, participants);
     }

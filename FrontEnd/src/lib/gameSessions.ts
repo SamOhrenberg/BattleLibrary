@@ -109,6 +109,9 @@ export interface GameSession {
   trackPhases: boolean
   currentPhase: number
   turnParticipantId: string | null
+  // The host's pick, required to start and fixed once started. Null until
+  // picked, and for older games, which run in seat order.
+  firstParticipantId: string | null
   // Accepted players in turn order; the first goes first.
   turnOrder: string[]
   createdByUserId: string

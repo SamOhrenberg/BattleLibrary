@@ -134,6 +134,9 @@ public sealed record SessionDto(
     bool TrackPhases,
     int CurrentPhase,
     Guid? TurnParticipantId,
+    // Who the host picked to go first; the game can't start without one, and it
+    // stays fixed once started. Null for older games, which run in seat order.
+    Guid? FirstParticipantId,
     // Accepted players in turn order; the first goes first.
     IReadOnlyList<Guid> TurnOrder,
     Guid CreatedByUserId,

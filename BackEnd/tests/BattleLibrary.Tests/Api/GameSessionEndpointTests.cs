@@ -20,21 +20,28 @@ public class GameSessionEndpointTests(ApiFactory api)
     private static Task<HttpResponseMessage> SetOptions(HttpClient client, Guid id, SessionOptionsRequest request) =>
         client.PutAsJsonAsync($"/api/game-sessions/{id}/options", request);
 
+    // Starts with the host going first unless told otherwise.
+    private static async Task<SessionDto> StartAsync(HttpClient client, SessionDto session, Guid? first = null)
+    {
+        await SetOptions(client, session.Id, new SessionOptionsRequest(first ?? session.Participants.Single(p => p.IsMe).Id))
+            .AssertStatusAsync(HttpStatusCode.OK);
+        return await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+    }
+
     private static Task<HttpResponseMessage> Step(HttpClient client, Guid id) =>
         client.PostAsJsonAsync($"/api/game-sessions/{id}/step", new StepRequest(true));
 
     [Fact]
-    public async Task The_host_picks_who_goes_first_and_turns_follow_that_order()
+    public async Task The_host_must_pick_who_goes_first_before_starting_and_it_stays_fixed()
     {
         var client = await api.NewUserAsync();
         var session = await NewGameAsync(client, trackPhases: true);
         var host = session.Participants.Single(p => p.IsMe).Id;
         var guest = session.Participants.Single(p => p.IsGuest).Id;
-        Assert.Equal([host, guest], session.TurnOrder);
+        Assert.Null(session.FirstParticipantId);
 
-        await SetOptions(client, session.Id, new SessionOptionsRequest(FirstParticipantId: guest))
-            .AssertStatusAsync(HttpStatusCode.OK);
-        var started = await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+        await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).AssertStatusAsync(HttpStatusCode.BadRequest);
+        var started = await StartAsync(client, session, guest);
 
         Assert.Equal([guest, host], started.TurnOrder);
         Assert.Equal(guest, started.TurnParticipantId);
@@ -45,10 +52,12 @@ public class GameSessionEndpointTests(ApiFactory api)
         }
         Assert.Equal(host, after.TurnParticipantId);
 
-        var swapped = await SetOptions(client, session.Id, new SessionOptionsRequest(FirstParticipantId: host))
+        Assert.Equal(guest, started.FirstParticipantId);
+        await SetOptions(client, session.Id, new SessionOptionsRequest(FirstParticipantId: host))
+            .AssertStatusAsync(HttpStatusCode.BadRequest);
+        var phasesOff = await SetOptions(client, session.Id, new SessionOptionsRequest(TrackPhases: false))
             .ReadAsync<SessionDto>();
-        Assert.Equal([host, guest], swapped.TurnOrder);
-        Assert.True(swapped.TrackPhases);
+        Assert.Equal([guest, host], phasesOff.TurnOrder);
     }
 
     [Fact]
@@ -56,7 +65,7 @@ public class GameSessionEndpointTests(ApiFactory api)
     {
         var client = await api.NewUserAsync();
         var session = await NewGameAsync(client);
-        var started = await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+        var started = await StartAsync(client, session);
 
         Assert.False(started.TrackPhases);
         Assert.NotEmpty(started.Phases);
@@ -76,7 +85,7 @@ public class GameSessionEndpointTests(ApiFactory api)
     {
         var client = await api.NewUserAsync();
         var session = await NewGameAsync(client);
-        var started = await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+        var started = await StartAsync(client, session);
         var (first, second) = (started.TurnOrder[0], started.TurnOrder[1]);
 
         var set = await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/rounds/1",
@@ -112,7 +121,7 @@ public class GameSessionEndpointTests(ApiFactory api)
     {
         var client = await api.NewUserAsync();
         var session = await NewGameAsync(client);
-        var started = await client.PostAsync($"/api/game-sessions/{session.Id}/start", null).ReadAsync<SessionDto>();
+        var started = await StartAsync(client, session);
         var guest = started.Participants.Single(p => p.IsGuest).Id;
 
         await client.PutAsJsonAsync($"/api/game-sessions/{session.Id}/mission", new SetMissionRequest("  Take and Hold "))
