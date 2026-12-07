@@ -17,7 +17,11 @@ public sealed record RespondRequest(bool Accept);
 public sealed record AddGuestRequest(string Name, string? FactionName = null);
 
 // A unit typed in during setup or play, for players without a list or reinforcements.
-public sealed record AddUnitRequest(string Name, int? Models, int? Points, Guid? ParticipantId = null);
+public sealed record AddUnitRequest(
+    string Name, int? Models, int? Points, Guid? ParticipantId = null, int? Wounds = null, Guid? AttachedToUnitId = null);
+
+// Null target detaches the unit.
+public sealed record AttachUnitRequest(Guid? TargetUnitId);
 
 public sealed record SetFactionRequest(string? FactionName, Guid? ParticipantId = null);
 
@@ -26,7 +30,12 @@ public sealed record SetMissionRequest(string? Mission, Guid? ParticipantId = nu
 // ParticipantId targets a guest seat the host drives; omitted means the caller's own seat.
 public sealed record SetListRequest(Guid? ListId, Guid? ParticipantId = null);
 
-public sealed record UpdateUnitRequest(int? StartingModels, int? CurrentModels, bool? Destroyed);
+public sealed record UnitStatusInput(string Name, bool Clears);
+
+// Wounds 0 stops counting wounds; WoundsLeft 0 destroys the unit. Statuses replace the unit's when given.
+public sealed record UpdateUnitRequest(
+    int? StartingModels, int? CurrentModels, bool? Destroyed, int? Wounds = null, int? WoundsLeft = null,
+    IReadOnlyList<UnitStatusInput>? Statuses = null);
 
 public sealed record ScoreLineInput(string Name, int Score);
 
@@ -44,6 +53,11 @@ public sealed record RoundScoreRequest(
 
 public sealed record LogActionRequest(
     int? RoundNumber, string Kind, string Name, int? CpCost, string? Note, Guid? ParticipantId = null);
+
+public sealed record UpdateActionRequest(bool Refunded);
+
+// Replaces a seat's points outside the rounds.
+public sealed record SetBonusesRequest(IReadOnlyList<ScoreLineInput> Lines, Guid? ParticipantId = null);
 
 // ---- DTOs ----
 
@@ -71,7 +85,13 @@ public sealed record UnitDto(
     int Points,
     IReadOnlyList<string> Wargear,
     DatasheetDto? Datasheet,
-    IReadOnlyList<EnhancementDto> Enhancements);
+    IReadOnlyList<EnhancementDto> Enhancements,
+    int? Wounds,
+    int? WoundsLeft,
+    IReadOnlyList<UnitStatusDto> Statuses,
+    Guid? AttachedToUnitId);
+
+public sealed record UnitStatusDto(string Name, bool Clears);
 
 public sealed record ScoreLineDto(string Name, int Score);
 
@@ -91,7 +111,8 @@ public sealed record RoundDto(
 public sealed record StepRequest(bool Forward);
 
 public sealed record ActionDto(
-    Guid Id, int RoundNumber, string? Phase, Guid? TurnOf, string Kind, string Name, int? CpCost, string? Note);
+    Guid Id, int RoundNumber, string? Phase, Guid? TurnOf, string Kind, string Name, int? CpCost, string? Note,
+    bool Refunded);
 
 public sealed record ParticipantDto(
     Guid Id,
@@ -112,7 +133,8 @@ public sealed record ParticipantDto(
     IReadOnlyList<UnitDto> Units,
     IReadOnlyList<RoundDto> Rounds,
     IReadOnlyList<ActionDto> Actions,
-    IReadOnlyList<DetachmentDto> Detachments);
+    IReadOnlyList<DetachmentDto> Detachments,
+    IReadOnlyList<ScoreLineDto> Bonuses);
 
 public sealed record SessionDto(
     Guid Id,

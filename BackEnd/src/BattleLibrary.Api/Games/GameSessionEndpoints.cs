@@ -20,7 +20,10 @@ public static class GameSessionEndpoints
     private const int MaxFaction = 200;
     private const int MaxMission = 120;
     private const int MaxScoreLines = 8;
-
+    private const int MaxWounds = 999;
+    private const int MaxLineScore = 999;
+    private const int MaxStatuses = 6;
+    private const int MaxStatusName = 30;
 
     public static RouteGroupBuilder MapGameSessionEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -41,8 +44,11 @@ public static class GameSessionEndpoints
         group.MapPut("/{id:guid}/options", SetOptions);
         group.MapPut("/{id:guid}/rounds/{round:int}", SetRound);
         group.MapPut("/{id:guid}/units/{unitId:guid}", UpdateUnit);
+        group.MapPut("/{id:guid}/units/{unitId:guid}/attach", AttachUnit);
         group.MapPost("/{id:guid}/actions", LogAction);
+        group.MapPut("/{id:guid}/actions/{actionId:guid}", UpdateAction);
         group.MapDelete("/{id:guid}/actions/{actionId:guid}", DeleteAction);
+        group.MapPut("/{id:guid}/bonuses", SetBonuses);
         group.MapPost("/{id:guid}/units", AddUnit);
         group.MapDelete("/{id:guid}/units/{unitId:guid}", RemoveUnit);
         group.MapPut("/{id:guid}/faction", SetFaction);
@@ -327,10 +333,12 @@ public static class GameSessionEndpoints
             // One unit per entry; the entry's model count is what you may bring
             // (default full, capped so you can't field more than the list).
             var units = new List<GameUnit>();
-            foreach (var e in list.Entries.OrderBy(e => e.SortOrder).ThenBy(e => e.CreatedAt).Take(MaxUnits))
+            var unitOf = new Dictionary<Guid, GameUnit>();
+            var entries = list.Entries.OrderBy(e => e.SortOrder).ThenBy(e => e.CreatedAt).Take(MaxUnits).ToList();
+            foreach (var e in entries)
             {
                 var models = Math.Max(1, e.ModelCount ?? 1);
-                units.Add(new GameUnit
+                var unit = new GameUnit
                 {
                     Name = e.Name,
                     MaxModels = models,
@@ -343,7 +351,20 @@ public static class GameSessionEndpoints
                     Wargear = [.. (e.Wargear ?? string.Empty)
                         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
                     Datasheet = e.Datasheet?.Copy(),
-                });
+                    Wounds = models == 1 ? WoundsStat(e.Datasheet) : null,
+                    WoundsLeft = models == 1 ? WoundsStat(e.Datasheet) : null,
+                };
+                units.Add(unit);
+                unitOf[e.Id] = unit;
+            }
+            // Leaders stay attached to their bodyguard, one level deep as in the list.
+            foreach (var e in entries)
+            {
+                if (e.AttachedToEntryId is { } to && unitOf.TryGetValue(to, out var bodyguard)
+                    && entries.First(x => x.Id == to).AttachedToEntryId is null)
+                {
+                    unitOf[e.Id].AttachedToUnitId = bodyguard.Id;
+                }
             }
             mine.ArmyListId = list.Id;
             mine.FactionName = list.FactionName;
@@ -499,6 +520,7 @@ public static class GameSessionEndpoints
         session.CurrentRound += 1;
         session.CurrentTurn = 0;
         session.CurrentPhase = 0;
+        ClearStatuses(session);
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -537,6 +559,10 @@ public static class GameSessionEndpoints
         }
         session.CurrentTurn = next.Turn;
         session.CurrentPhase = next.Phase;
+        if (request.Forward && next.Turn != at.Turn)
+        {
+            ClearStatuses(session);
+        }
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -605,7 +631,9 @@ public static class GameSessionEndpoints
         {
             return Problem("round", "That round has not been reached yet.");
         }
-        if (request.PrimaryScore < 0 || (request.Turns ?? []).Any(t => t.Gained < 0 || t.Lost < 0))
+        // A round's primary goes below 0 only through lines that take points away.
+        if ((request.PrimaryScore < 0 && request.Primaries is not { Count: > 0 })
+            || (request.Turns ?? []).Any(t => t.Gained < 0 || t.Lost < 0))
         {
             return Problem("score", "Values cannot be negative.");
         }
@@ -613,7 +641,7 @@ public static class GameSessionEndpoints
         var record = mine.Round(round);
         if (request.Primaries is { } primaries)
         {
-            record.Primaries = Lines(primaries);
+            record.Primaries = Lines(primaries, allowNegative: true);
         }
         record.Primaries ??= [];
         record.PrimaryScore = record.Primaries.Count > 0 ? record.Primaries.Sum(x => x.Score) : request.PrimaryScore;
@@ -651,6 +679,29 @@ public static class GameSessionEndpoints
         {
             return Results.NotFound();
         }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "The game is no longer editable.");
+        }
+        if (request.Wounds is { } wounds)
+        {
+            if (wounds is < 0 or > MaxWounds || (wounds > 0 && unit.StartingModels != 1))
+            {
+                return Problem("wounds", $"Wounds (1-{MaxWounds}) are counted for single-model units only.");
+            }
+            unit.Wounds = wounds == 0 ? null : wounds;
+            unit.WoundsLeft = unit.Wounds is not { } max ? null
+                : unit.CurrentModels == 0 ? 0
+                : Math.Min(unit.WoundsLeft is > 0 and var left ? left : max, max);
+        }
+        if (request.Statuses is { } statuses)
+        {
+            unit.Statuses = [.. statuses
+                .Where(x => !string.IsNullOrWhiteSpace(x.Name))
+                .Select(x => new UnitStatus { Name = Clip(x.Name, MaxStatusName)!, Clears = x.Clears })
+                .DistinctBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(MaxStatuses)];
+        }
 
         if (session.Status == GameSessionStatus.Setup)
         {
@@ -662,7 +713,12 @@ public static class GameSessionEndpoints
                 unit.StartingModels = Math.Clamp(starting, 1, cap);
                 unit.CurrentModels = unit.StartingModels;
                 unit.Destroyed = false;
+                if (unit.StartingModels != 1)
+                {
+                    unit.Wounds = null;
+                }
             }
+            unit.WoundsLeft = unit.Wounds;
         }
         else if (session.Status == GameSessionStatus.Active)
         {
@@ -678,7 +734,28 @@ public static class GameSessionEndpoints
                     unit.CurrentModels = 0;
                 }
             }
+            if (unit.Wounds is { } max)
+            {
+                // Wounds and the model count move together: no wounds left is no model left.
+                if (request.WoundsLeft is { } left)
+                {
+                    unit.WoundsLeft = Math.Clamp(left, 0, max);
+                    unit.CurrentModels = unit.WoundsLeft > 0 ? 1 : 0;
+                }
+                else if (unit.CurrentModels == 0)
+                {
+                    unit.WoundsLeft = 0;
+                }
+                else if (unit.WoundsLeft is null or 0)
+                {
+                    unit.WoundsLeft = max;
+                }
+            }
             unit.Destroyed = unit.CurrentModels == 0;
+            if (unit.Destroyed)
+            {
+                unit.Statuses = [];
+            }
         }
         else
         {
@@ -760,13 +837,75 @@ public static class GameSessionEndpoints
             return Results.NotFound();
         }
         var action = owner.Actions.First(a => a.Id == actionId);
-        if (action.CpCost is > 0 and var cost
+        if (action.CpCost is > 0 and var cost && !action.Refunded
             && owner.Rounds.FirstOrDefault(r => r.RoundNumber == action.RoundNumber)?.Turns
                 .FirstOrDefault(t => t.TurnOf == action.TurnOf) is { } turn)
         {
             turn.Lost = Math.Max(0, turn.Lost - cost);
         }
         owner.Actions.Remove(action);
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Marks a logged cost refunded (or not), giving the CP back to the turn it was logged in.
+    private static async Task<IResult> UpdateAction(
+        Guid id, Guid actionId, UpdateActionRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var owner = session?.Participants
+            .Where(p => session.CanControl(p, me))
+            .FirstOrDefault(p => p.Actions.Any(a => a.Id == actionId));
+        if (session is null || owner is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status != GameSessionStatus.Active)
+        {
+            return Problem("status", "The game is not in progress.");
+        }
+        var action = owner.Actions.First(a => a.Id == actionId);
+        if (action.CpCost is not > 0)
+        {
+            return Problem("refunded", "Only a use that cost CP can be refunded.");
+        }
+        if (request.Refunded != action.Refunded)
+        {
+            var turn = owner.Round(action.RoundNumber).Turn(action.TurnOf);
+            turn.Lost = Math.Max(0, turn.Lost + (request.Refunded ? -action.CpCost.Value : action.CpCost.Value));
+            action.Refunded = request.Refunded;
+        }
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Points outside the rounds, such as end-of-game bonuses. Lines may go below 0 for penalties.
+    private static async Task<IResult> SetBonuses(
+        Guid id, SetBonusesRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var seat = session is null ? null : Seat(session, me, request.ParticipantId);
+        if (session is null || seat is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status != GameSessionStatus.Active)
+        {
+            return Problem("status", "Scores can only be set while the game is in progress.");
+        }
+        seat.Bonuses = Lines(request.Lines ?? [], allowNegative: true);
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -812,19 +951,77 @@ public static class GameSessionEndpoints
         {
             return Problem("units", $"A player can field at most {MaxUnits} units.");
         }
-
         var models = request.Models ?? 1;
+        if (request.Wounds is { } w && (w is < 1 or > MaxWounds || models != 1))
+        {
+            return Problem("wounds", $"Wounds (1-{MaxWounds}) are counted for single-model units only.");
+        }
+        if (request.AttachedToUnitId is { } to && AttachProblem(seat, null, to) is { } problem)
+        {
+            return problem;
+        }
+
         seat.Units.Add(new GameUnit
         {
+            AttachedToUnitId = request.AttachedToUnitId,
             Name = name,
             MaxModels = models,
             StartingModels = models,
             CurrentModels = models,
             Points = request.Points ?? 0,
+            Wounds = request.Wounds,
+            WoundsLeft = request.Wounds,
         });
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
+    }
+
+    // Attaches a leader to a bodyguard unit of the same seat, or detaches it.
+    private static async Task<IResult> AttachUnit(
+        Guid id, Guid unitId, AttachUnitRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
+        IHubContext<GameHub> hub, CancellationToken ct)
+    {
+        if (Me(principal) is not { } me)
+        {
+            return Results.Unauthorized();
+        }
+        var session = await LoadTracked(db, id, ct);
+        var owner = session?.Participants
+            .Where(p => session.CanControl(p, me))
+            .FirstOrDefault(p => p.Units.Any(u => u.Id == unitId));
+        if (session is null || owner is null)
+        {
+            return Results.NotFound();
+        }
+        if (session.Status is not (GameSessionStatus.Setup or GameSessionStatus.Active))
+        {
+            return Problem("status", "The game is no longer editable.");
+        }
+        var unit = owner.Units.First(u => u.Id == unitId);
+        if (request.TargetUnitId is { } to && AttachProblem(owner, unit, to) is { } problem)
+        {
+            return problem;
+        }
+        unit.AttachedToUnitId = request.TargetUnitId;
+        await db.SaveChangesAsync(ct);
+        await Broadcast(hub, session, ct);
+        return Results.Ok(ToDto(session, me));
+    }
+
+    // Why a unit (null for a new one) can't lead the target, or null when it can.
+    private static IResult? AttachProblem(GameParticipant seat, GameUnit? unit, Guid targetId)
+    {
+        var target = seat.Units.FirstOrDefault(u => u.Id == targetId);
+        if (target is null || target.Id == unit?.Id)
+        {
+            return Problem("targetUnitId", "Choose another unit of the same player.");
+        }
+        if (target.AttachedToUnitId is not null || (unit is not null && seat.Units.Any(u => u.AttachedToUnitId == unit.Id)))
+        {
+            return Problem("targetUnitId", "Attached units can't be nested.");
+        }
+        return null;
     }
 
     // Removes a unit from a seat the caller controls, to correct a mistake.
@@ -849,6 +1046,10 @@ public static class GameSessionEndpoints
             return Problem("status", "The game is no longer editable.");
         }
         owner.Units.RemoveAll(u => u.Id == unitId);
+        foreach (var leader in owner.Units.Where(u => u.AttachedToUnitId == unitId))
+        {
+            leader.AttachedToUnitId = null;
+        }
         await db.SaveChangesAsync(ct);
         await Broadcast(hub, session, ct);
         return Results.Ok(ToDto(session, me));
@@ -879,12 +1080,24 @@ public static class GameSessionEndpoints
         return Results.Ok(ToDto(session, me));
     }
 
-    // Lines that have a name, clipped, with scores no lower than 0.
-    private static List<ScoreLine> Lines(IEnumerable<ScoreLineInput> lines) =>
+    // Lines that have a name, clipped. Primary lines may go below 0 to take points away.
+    private static List<ScoreLine> Lines(IEnumerable<ScoreLineInput> lines, bool allowNegative = false) =>
         [.. lines
             .Where(s => !string.IsNullOrWhiteSpace(s.Name))
             .Take(MaxScoreLines)
-            .Select(s => new ScoreLine { Name = Clip(s.Name, 80)!, Score = Math.Max(0, s.Score) })];
+            .Select(s => new ScoreLine
+            {
+                Name = Clip(s.Name, 80)!,
+                Score = Math.Clamp(s.Score, allowNegative ? -MaxLineScore : 0, MaxLineScore),
+            })];
+
+    // A datasheet's "W" stat as a number, from its first stat line that has one.
+    private static int? WoundsStat(Datasheet? sheet) =>
+        sheet?.StatLines
+            .SelectMany(l => l.Stats)
+            .Where(s => string.Equals(s.Label.Trim(), "W", StringComparison.OrdinalIgnoreCase))
+            .Select(s => int.TryParse(s.Value.Trim(), out var w) && w is > 0 and <= MaxWounds ? w : (int?)null)
+            .FirstOrDefault(w => w is not null);
 
     private static async Task<IResult> SetFaction(
         Guid id, SetFactionRequest request, ClaimsPrincipal principal, BattleLibraryDbContext db,
@@ -1034,8 +1247,28 @@ public static class GameSessionEndpoints
             ? s.Participants.FirstOrDefault(p => p.Id == pid && s.CanControl(p, me))
             : s.Participants.FirstOrDefault(p => p.UserId == me);
 
+    // Bodyguards with their leaders, and units leading nothing: each counts as one
+    // unit, lost when all of it is dead. A leader whose bodyguard is gone stands alone.
+    private static (int Total, int Destroyed) UnitCounts(GameParticipant p)
+    {
+        var ids = p.Units.Select(u => u.Id).ToHashSet();
+        var tops = p.Units.Where(u => u.AttachedToUnitId is not { } to || !ids.Contains(to)).ToList();
+        var lost = tops.Count(t => t.Destroyed && p.Units.All(u => u.AttachedToUnitId != t.Id || u.Destroyed));
+        return (tops.Count, lost);
+    }
+
     private static int Total(GameParticipant p) =>
-        p.Rounds.Sum(r => r.PrimaryScore + r.Secondaries.Sum(x => x.Score));
+        p.Rounds.Sum(r => r.PrimaryScore + r.Secondaries.Sum(x => x.Score)) + (p.Bonuses ?? []).Sum(x => x.Score);
+
+    // Drops clearing statuses from the units of the player whose turn starts (everyone's without player turns).
+    private static void ClearStatuses(GameSession s)
+    {
+        var whose = s.TurnOf();
+        foreach (var unit in s.Participants.Where(p => whose is null || p.Id == whose).SelectMany(p => p.Units))
+        {
+            (unit.Statuses ??= []).RemoveAll(x => x.Clears);
+        }
+    }
 
     private static SessionDto ToDto(GameSession s, Guid me)
     {
@@ -1063,7 +1296,9 @@ public static class GameSessionEndpoints
             .Select(u => new UnitDto(
                 u.Id, u.Name, u.MaxModels, u.StartingModels, u.CurrentModels, u.Destroyed,
                 u.IsWarlord, u.EnhancementName, u.Points, u.Wargear, DatasheetMapper.ToDto(u.Datasheet),
-                DatasheetMapper.ToDto(u.Enhancements ?? [])))
+                DatasheetMapper.ToDto(u.Enhancements ?? []), u.Wounds, u.WoundsLeft,
+                [.. (u.Statuses ?? []).Select(x => new UnitStatusDto(x.Name, x.Clears))],
+                u.AttachedToUnitId))
             .ToList();
         // CP lost includes logged stratagem and ability costs, added when logged.
         var rounds = p.Rounds
@@ -1081,21 +1316,23 @@ public static class GameSessionEndpoints
             .ToList();
         var actions = p.Actions
             .OrderBy(a => a.RoundNumber)
-            .Select(a => new ActionDto(a.Id, a.RoundNumber, a.Phase, a.TurnOf, a.Kind.ToString(), a.Name, a.CpCost, a.Note))
+            .Select(a => new ActionDto(a.Id, a.RoundNumber, a.Phase, a.TurnOf, a.Kind.ToString(), a.Name, a.CpCost, a.Note, a.Refunded))
             .ToList();
 
         var currentCp = startingCp + rounds.Sum(r => r.CpGained - r.CpLost);
+        var (unitsTotal, unitsLost) = UnitCounts(p);
         return new ParticipantDto(
             p.Id, p.UserId, p.DisplayName, p.Status.ToString(), p.Seat, p.ArmyListId, p.FactionName, p.Mission,
             p.UserId == me,
             p.IsGuest,
             s.CanControl(p, me),
-            rounds.Sum(r => r.RoundTotal),
+            Total(p),
             currentCp,
-            units.Count,
-            units.Count(u => u.Destroyed),
+            unitsTotal,
+            unitsLost,
             units, rounds, actions,
-            [.. (p.Detachments ?? []).Select(d => new DetachmentDto(d.Name, d.Points, d.Rules))]);
+            [.. (p.Detachments ?? []).Select(d => new DetachmentDto(d.Name, d.Points, d.Rules))],
+            [.. (p.Bonuses ?? []).Select(x => new ScoreLineDto(x.Name, x.Score))]);
     }
 
     private static Guid? Me(ClaimsPrincipal principal) =>

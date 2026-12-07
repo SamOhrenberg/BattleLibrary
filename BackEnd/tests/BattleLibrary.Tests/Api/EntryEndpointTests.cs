@@ -283,6 +283,28 @@ public class EntryEndpointTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Live_games_keep_leaders_attached_to_their_bodyguard()
+    {
+        var client = await api.NewUserAsync();
+        var list = await client.CreateListAsync();
+        var leader = (await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Lord Commissar"))).Entries[0].Id;
+        var squad = (await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Command Squad", ModelCount: 5))).Entries[1].Id;
+        await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Sentinels", ModelCount: 2));
+        await Attach(client, list.Id, leader, squad).AssertStatusAsync(HttpStatusCode.OK);
+        var session = await client.PostAsJsonAsync("/api/game-sessions", new CreateSessionRequest(null, "wh40k", null, null, null))
+            .ReadAsync<SessionDto>(HttpStatusCode.Created);
+
+        var picked = await client.PostAsJsonAsync($"/api/game-sessions/{session.Id}/list", new SetListRequest(list.Id))
+            .ReadAsync<SessionDto>();
+
+        var seat = picked.Participants[0];
+        var units = seat.Units.ToDictionary(u => u.Name);
+        Assert.Equal(units["Command Squad"].Id, units["Lord Commissar"].AttachedToUnitId);
+        Assert.Null(units["Sentinels"].AttachedToUnitId);
+        Assert.Equal(2, seat.UnitsTotal);
+    }
+
+    [Fact]
     public async Task Live_games_copy_the_lists_detachments_until_the_list_is_cleared()
     {
         var client = await api.NewUserAsync();

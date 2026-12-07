@@ -650,6 +650,9 @@
   .my-panel .unit-row { flex-wrap: wrap; }
   .my-panel .unit-row > :first-child { flex: 1 1 100%; }
   .my-panel .unit-controls { margin-left: auto; }
+  /* The Status button shares the name line; the counters go below. */
+  .my-panel .unit-row > .unit-main:has(+ .status-btn) { flex: 1 1 0; }
+  .my-panel .status-btn + .unit-controls { flex: 1 1 100%; justify-content: flex-end; }
 }
 .step-fixed {
   flex: none;
@@ -680,7 +683,13 @@
 .unit-group { margin-top: 10px; }
 .add-unit, .faction-input { margin-top: 8px; }
 .faction-input { width: 100%; }
-.add-unit .cp-input { width: 52px; }
+/* Name on its own row, then size, points, wounds and Add. */
+.action-inputs.add-unit { flex-wrap: wrap; }
+.action-inputs.add-unit .search-box { flex: 1 1 100%; }
+.action-inputs.add-unit .cp-input { width: auto; flex: 1 1 0; min-width: 0; }
+.action-inputs.add-unit .btn-sm { flex: 1 1 0; }
+.cp-input:disabled { opacity: 0.4; }
+.unit-row .cp-input { width: 52px; }
 .unit-group + .unit-group { margin-top: 12px; }
 .unit-role {
   font-size: 0.72rem;
@@ -1058,9 +1067,32 @@
   border-radius: 8px;
   background: var(--surface);
 }
-.secondary-row .unit-name { flex: 1; }
+.secondary-row .unit-name { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .mission-field { margin-bottom: 12px; }
 .mission-field .faction-input { margin-top: 4px; }
+.line-hint { margin: 6px 0 0; font-size: 0.8rem; color: var(--muted); }
+.step-value.negative { color: var(--err); }
+.cp-negative, .cp-negative b { color: var(--err); }
+.cp-warning {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--err);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--err) 12%, var(--surface));
+  font-size: 0.85rem;
+}
+.units-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  min-height: 32px;
+}
 .line-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .past-round-note {
   margin: 0 0 10px;
@@ -1318,3 +1350,54 @@
 .det-row .u-enh-text {
   white-space: pre-line;
 }
+
+/* A seat's game total split into primary, secondary and bonus. */
+.game-split { margin: -4px 0 10px; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.game-split b { color: var(--fg); }
+.opponent-card .game-split, .fb-player .game-split { margin: 0; font-size: 0.74rem; }
+
+/* A refunded cost no longer counts as CP lost. */
+.refund-btn { flex: none; }
+.refund-btn.on { border-color: var(--accent); color: var(--accent); }
+
+/* Unit statuses: chips on the unit, and the picker that toggles them. */
+.u-statuses { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.u-status {
+  padding: 1px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  font-size: 0.7rem;
+  color: var(--accent);
+}
+.u-status.clears { border-style: dashed; }
+.unit-row:has(.status-picker) { flex-wrap: wrap; }
+.status-btn { flex: none; }
+.status-picker { flex: 1 1 100%; }
+.status-picker .line-suggestions { margin-top: 2px; }
+.status-chip {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.status-chip.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.status-chip:disabled { opacity: 0.45; cursor: default; }
+.status-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.status-add .search-box { flex: 1 1 160px; min-width: 0; }
+.status-add .status-clears { flex: 1 1 100%; min-height: 36px; font-size: 0.82rem; }
+.action-row .action-main .unit-name { white-space: normal; overflow-wrap: anywhere; }
+
+/* A leader sits under the bodyguard it is attached to. */
+.unit-row.attached { margin-left: 16px; border-left: 3px solid color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.unit-row.attached .unit-top::before,
+.unit-row.attached > .unit-link::before { content: '↳ '; color: var(--muted); }
+.unit-row:has(> .attach-field) { flex-wrap: wrap; }
+.attach-field { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+.attach-field .search-box { flex: 1 1 auto; min-width: 0; min-height: 36px; padding-top: 4px; padding-bottom: 4px; }
+.action-inputs.add-unit .attach-field { flex: 1 1 100%; }
+.attach-field .cp-tag { white-space: nowrap; }

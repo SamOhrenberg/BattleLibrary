@@ -22,6 +22,18 @@ export interface SessionUnit {
   wargear: string[]
   datasheet: Datasheet | null
   enhancements: Enhancement[]
+  // A single-model unit's wounds and how many are left; null when only models are counted.
+  wounds: number | null
+  woundsLeft: number | null
+  statuses: UnitStatus[]
+  // The bodyguard unit this one leads; the two count as one unit.
+  attachedToUnitId: string | null
+}
+
+// A free-text state on a unit; clears ones go when the unit's player starts their next turn.
+export interface UnitStatus {
+  name: string
+  clears: boolean
 }
 
 // A named source of points: a primary scoring line or a secondary.
@@ -62,6 +74,8 @@ export interface SessionAction {
   name: string
   cpCost: number | null
   note: string | null
+  // A refunded cost no longer counts as CP lost.
+  refunded: boolean
 }
 
 export interface SessionParticipant {
@@ -87,6 +101,8 @@ export interface SessionParticipant {
   actions: SessionAction[]
   // Copied from the list when it was chosen.
   detachments: Detachment[]
+  // Points outside the rounds, such as end-of-game bonuses; part of totalScore.
+  bonuses: ScoreLine[]
 }
 
 export interface GameSession {
@@ -212,7 +228,15 @@ export const setSessionRound = (
 export const updateSessionUnit = (
   id: string,
   unitId: string,
-  body: { startingModels?: number; currentModels?: number; destroyed?: boolean },
+  // wounds 0 stops counting wounds; woundsLeft 0 destroys the unit; statuses replace the unit's.
+  body: {
+    startingModels?: number
+    currentModels?: number
+    destroyed?: boolean
+    wounds?: number
+    woundsLeft?: number
+    statuses?: UnitStatus[]
+  },
 ) => send<GameSession>(`${base}/${id}/units/${unitId}`, 'PUT', body)
 
 export const logSessionAction = (
@@ -230,8 +254,19 @@ export const logSessionAction = (
 // A unit typed in during setup or play, for a side with no list or reinforcements.
 export const addSessionUnit = (
   id: string,
-  body: { name: string; models: number | null; points: number | null; participantId?: string },
+  body: {
+    name: string
+    models: number | null
+    points: number | null
+    wounds?: number | null
+    attachedToUnitId?: string | null
+    participantId?: string
+  },
 ) => send<GameSession>(`${base}/${id}/units`, 'POST', body)
+
+// Attaches a leader to a bodyguard unit of the same player; null detaches it.
+export const attachSessionUnit = (id: string, unitId: string, targetUnitId: string | null) =>
+  send<GameSession>(`${base}/${id}/units/${unitId}/attach`, 'PUT', { targetUnitId })
 
 export const removeSessionUnit = (id: string, unitId: string) =>
   send<GameSession>(`${base}/${id}/units/${unitId}`, 'DELETE')
@@ -244,6 +279,14 @@ export const setSessionMission = (id: string, mission: string | null, participan
 
 export const deleteSessionAction = (id: string, actionId: string) =>
   send<GameSession>(`${base}/${id}/actions/${actionId}`, 'DELETE')
+
+// A refunded use gives its CP back to the turn it was logged in.
+export const setActionRefunded = (id: string, actionId: string, refunded: boolean) =>
+  send<GameSession>(`${base}/${id}/actions/${actionId}`, 'PUT', { refunded })
+
+// Replaces a seat's points outside the rounds.
+export const setSessionBonuses = (id: string, lines: ScoreLine[], participantId?: string) =>
+  send<GameSession>(`${base}/${id}/bonuses`, 'PUT', { lines, participantId })
 
 export const finishSession = (id: string) => send<GameSession>(`${base}/${id}/finish`, 'POST')
 

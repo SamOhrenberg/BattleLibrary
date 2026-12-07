@@ -48,7 +48,9 @@ public sealed class GameParticipantConfiguration : IEntityTypeConfiguration<Game
             u.ToJson();
             u.OwnsOne(x => x.Datasheet, DatasheetMapping.Nested);
             u.OwnsMany(x => x.Enhancements);
+            u.OwnsMany(x => x.Statuses);
         });
+        builder.OwnsMany(p => p.Bonuses, b => b.ToJson());
         builder.OwnsMany(p => p.Detachments, d => d.ToJson());
         builder.OwnsMany(p => p.Actions, a => a.ToJson());
         builder.OwnsMany(p => p.Rounds, r =>

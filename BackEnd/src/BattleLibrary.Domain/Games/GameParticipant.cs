@@ -36,6 +36,8 @@ public class GameParticipant : Entity
 
     public List<GameRoundRecord> Rounds { get; set; } = [];
     public List<GameAction> Actions { get; set; } = [];
+    // Points outside the rounds, such as end-of-game bonuses.
+    public List<ScoreLine> Bonuses { get; set; } = [];
 
     // The record for a round, added when missing.
     public GameRoundRecord Round(int number)
@@ -62,6 +64,13 @@ public class GameUnit
     public int StartingModels { get; set; } = 1;
     public int CurrentModels { get; set; } = 1;
     public bool Destroyed { get; set; }
+    // The bodyguard unit this one leads; the two count as one unit.
+    public Guid? AttachedToUnitId { get; set; }
+    // A single-model unit's wounds and how many are left; null when only models are counted.
+    public int? Wounds { get; set; }
+    public int? WoundsLeft { get; set; }
+    // Free-text states such as battle-shocked or in reserves.
+    public List<UnitStatus> Statuses { get; set; } = [];
 
     public bool IsWarlord { get; set; }
     public string? EnhancementName { get; set; }
@@ -69,6 +78,13 @@ public class GameUnit
     public int Points { get; set; }
     public List<string> Wargear { get; set; } = [];
     public Datasheet? Datasheet { get; set; }
+}
+
+// A state on a unit. Clears ones are removed when the unit's player starts their next turn.
+public class UnitStatus
+{
+    public string Name { get; set; } = string.Empty;
+    public bool Clears { get; set; }
 }
 
 // One player's scoring and CP for a single battle round.
@@ -123,5 +139,7 @@ public class GameAction
     public GameActionKind Kind { get; set; }
     public string Name { get; set; } = string.Empty;
     public int? CpCost { get; set; }
+    // A refunded cost no longer counts as CP lost.
+    public bool Refunded { get; set; }
     public string? Note { get; set; }
 }

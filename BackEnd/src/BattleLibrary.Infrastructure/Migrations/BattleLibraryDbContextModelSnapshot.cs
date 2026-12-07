@@ -884,6 +884,8 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1.Property<string>("Phase");
 
+                            b1.Property<bool>("Refunded");
+
                             b1.Property<int>("RoundNumber");
 
                             b1.Property<Guid?>("TurnOf");
@@ -894,6 +896,30 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1
                                 .ToJson("Actions")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("GameParticipantId");
+                        });
+
+                    b.OwnsMany("BattleLibrary.Domain.Games.ScoreLine", "Bonuses", b1 =>
+                        {
+                            b1.Property<Guid>("GameParticipantId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int>("Score");
+
+                            b1.HasKey("GameParticipantId", "__synthesizedOrdinal");
+
+                            b1.ToTable("GameParticipants");
+
+                            b1
+                                .ToJson("Bonuses")
                                 .HasColumnType("jsonb");
 
                             b1.WithOwner()
@@ -1029,6 +1055,8 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.Property<int>("__synthesizedOrdinal")
                                 .ValueGeneratedOnAdd();
 
+                            b1.Property<Guid?>("AttachedToUnitId");
+
                             b1.Property<int>("CurrentModels");
 
                             b1.Property<bool>("Destroyed");
@@ -1050,6 +1078,10 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1.PrimitiveCollection<string>("Wargear")
                                 .IsRequired();
+
+                            b1.Property<int?>("Wounds");
+
+                            b1.Property<int?>("WoundsLeft");
 
                             b1.HasKey("GameParticipantId", "__synthesizedOrdinal");
 
@@ -1234,12 +1266,38 @@ namespace BattleLibrary.Infrastructure.Migrations
                                         .HasForeignKey("GameUnitGameParticipantId", "GameUnit__synthesizedOrdinal");
                                 });
 
+                            b1.OwnsMany("BattleLibrary.Domain.Games.UnitStatus", "Statuses", b2 =>
+                                {
+                                    b2.Property<Guid>("GameUnitGameParticipantId");
+
+                                    b2.Property<int>("GameUnit__synthesizedOrdinal");
+
+                                    b2.Property<int>("__synthesizedOrdinal")
+                                        .ValueGeneratedOnAdd();
+
+                                    b2.Property<bool>("Clears");
+
+                                    b2.Property<string>("Name")
+                                        .IsRequired();
+
+                                    b2.HasKey("GameUnitGameParticipantId", "GameUnit__synthesizedOrdinal", "__synthesizedOrdinal");
+
+                                    b2.ToTable("GameParticipants");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("GameUnitGameParticipantId", "GameUnit__synthesizedOrdinal");
+                                });
+
                             b1.Navigation("Datasheet");
 
                             b1.Navigation("Enhancements");
+
+                            b1.Navigation("Statuses");
                         });
 
                     b.Navigation("Actions");
+
+                    b.Navigation("Bonuses");
 
                     b.Navigation("Detachments");
 

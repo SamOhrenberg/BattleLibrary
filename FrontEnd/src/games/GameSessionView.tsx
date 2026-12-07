@@ -10,6 +10,7 @@ import { useToast } from '../ui/Toast'
 import {
   addGuest,
   addSessionUnit,
+  attachSessionUnit,
   removeSessionUnit,
   setSessionFaction,
   setSessionMission,
@@ -22,6 +23,8 @@ import {
   logSessionAction,
   removeParticipant,
   respondToSession,
+  setActionRefunded,
+  setSessionBonuses,
   setSessionList,
   setSessionOptions,
   setSessionRound,
@@ -31,8 +34,10 @@ import {
   type ActionKind,
   type GameSession,
   type SessionParticipant,
+  type SessionUnit,
   type ScoreLine,
   type TurnCp,
+  type UnitStatus,
 } from '../lib/gameSessions'
 import './games.css'
 
@@ -290,7 +295,7 @@ const hasArmy = (p: SessionParticipant) => p.armyListId != null || p.units.lengt
 function armySummary(p: SessionParticipant): string {
   const faction = p.factionName ? `${p.factionName} · ` : ''
   if (p.armyListId) return `${faction}list ready`
-  if (p.units.length > 0) return `${faction}${p.units.length} unit${p.units.length === 1 ? '' : 's'}, no list`
+  if (p.units.length > 0) return `${faction}${p.unitsTotal} unit${p.unitsTotal === 1 ? '' : 's'}, no list`
   return `${faction}no list: adds units in play`
 }
 
@@ -345,8 +350,8 @@ function ArmyPicker({
         <>
           {seat.armyListId && <p className="empty-note left">Models default to the list. You can bring fewer, not more.</p>}
           <ul className="unit-list">
-            {seat.units.map((u) => (
-              <li className="unit-row" key={u.id}>
+            {orderUnits(seat.units).map(({ unit: u, attached }) => (
+              <li className={`unit-row${attached ? ' attached' : ''}`} key={u.id}>
                 <span className="unit-link">{u.name}</span>
                 {u.maxModels === 1 ? (
                   <span className="step-fixed">1 model</span>
@@ -359,6 +364,13 @@ function ArmyPicker({
                     suffix={u.maxModels > 1 ? `/ ${u.maxModels}` : u.startingModels === 1 ? 'model' : 'models'}
                   />
                 )}
+                {u.startingModels === 1 && (
+                  <WoundsField
+                    key={`w-${u.wounds ?? ''}`}
+                    unit={u}
+                    onSave={(w) => act(() => updateSessionUnit(session.id, u.id, { wounds: w }))}
+                  />
+                )}
                 <button
                   type="button"
                   className="icon-btn"
@@ -367,12 +379,22 @@ function ArmyPicker({
                 >
                   ×
                 </button>
+                {(u.startingModels === 1 || attached) && (
+                  <AttachSelect
+                    units={seat.units}
+                    unit={u}
+                    onChange={(to) => act(() => attachSessionUnit(session.id, u.id, to))}
+                  />
+                )}
               </li>
             ))}
           </ul>
         </>
       )}
-      <AddUnitForm onAdd={(unit) => act(() => addSessionUnit(session.id, { ...unit, participantId: target }))} />
+      <AddUnitForm
+        targets={attachTargets(seat.units, null)}
+        onAdd={(unit) => act(() => addSessionUnit(session.id, { ...unit, participantId: target }))}
+      />
     </div>
   )
 }
@@ -706,6 +728,7 @@ function ActiveView({
       )}
       <div className="my-panel">
         <h3 className="section-title">{seat.isMe ? `Your round ${round}` : `${seat.username} · round ${round}`}</h3>
+        <ScoreSplit p={seat} />
         {round < session.currentRound && (
           <p className="past-round-note">
             Fixing round {round}. Changes here update the totals.{' '}
@@ -741,7 +764,7 @@ function ActiveView({
                 <span className="unit-name">{s.name}</span>
                 <Stepper
                   value={s.score}
-                  min={0}
+                  min={-MAX_LINE_SCORE}
                   onChange={(v) => setPrimaries(current.primaries.map((x, i) => (i === idx ? { ...x, score: v } : x)))}
                 />
                 <button className="icon-btn" aria-label={`Remove ${s.name}`} onClick={() => setPrimaries(current.primaries.filter((_, i) => i !== idx))}>×</button>
@@ -762,19 +785,25 @@ function ActiveView({
               placeholder={current.primaries.length === 0 ? 'Split primary: add a scoring line…' : 'Add a primary scoring line…'}
               onAdd={addPrimary}
             />
+            <p className="line-hint">Lost points? Add a line such as "Lost: unit shot" and step it below 0.</p>
           </>
         )}
 
         <div className="sub-head">
           <span className="cell-label">Command points</span>
-          <span className="round-total">CP now: <b>{seat.currentCp}</b></span>
+          <span className={`round-total${seat.currentCp < 0 ? ' cp-negative' : ''}`}>CP now: <b>{seat.currentCp}</b></span>
         </div>
+        {seat.currentCp < 0 && (
+          <p className="cp-warning" role="status">
+            CP is below 0. Check the CP gained below, or remove a stratagem logged by mistake.
+          </p>
+        )}
         <ul className="cp-turns" aria-label={`CP in round ${round}`}>
           {cpRows(session, current.turns).map((t) => {
             const now = round === session.currentRound && t.turnOf != null && t.turnOf === session.turnParticipantId
             return (
               <li key={t.turnOf ?? 'round'} className={`cp-turn${now ? ' now' : ''}`}>
-                <span className="cell-label">{turnLabel(session, t.turnOf)}</span>
+                <span className="cell-label">{turnLabel(session, t.turnOf, seat)}</span>
                 <span className="cp-pair">
                   <span className="cp-tag">CP gained</span>
                   <Stepper value={t.gained} onChange={(v) => setTurn(t.turnOf, { gained: v })} />
@@ -787,6 +816,8 @@ function ActiveView({
             )
           })}
         </ul>
+
+        <ActionPanel key={`actions-${seat.id}`} session={session} me={seat} round={round} act={act} setError={setError} />
 
         <div className="sub-head">
           <span className="cell-label">Secondaries</span>
@@ -815,9 +846,11 @@ function ActiveView({
           />
         )}
 
-        <UnitTracker key={`units-${seat.id}`} session={session} me={seat} act={act} />
+        {(round >= session.maxRounds || (seat.bonuses ?? []).length > 0) && (
+          <BonusLines session={session} seat={seat} act={act} />
+        )}
 
-        <ActionPanel key={`actions-${seat.id}`} session={session} me={seat} act={act} setError={setError} />
+        <UnitTracker key={`units-${seat.id}`} session={session} me={seat} act={act} />
       </div>
         </div>
 
@@ -848,11 +881,65 @@ function cpRows(session: GameSession, saved: TurnCp[]): TurnCp[] {
   return keys.map((k) => saved.find((t) => t.turnOf === k) ?? { turnOf: k, gained: 0, lost: 0 })
 }
 
-function turnLabel(session: GameSession, turnOf: string | null): string {
+// "Your turn" only on your own seat, so a guest's seat names whose turn it was.
+function turnLabel(session: GameSession, turnOf: string | null, seat: SessionParticipant): string {
   if (turnOf == null) return session.perPlayerTurns ? 'Whole round' : 'This round'
   const p = session.participants.find((x) => x.id === turnOf)
   if (!p) return 'Former player'
-  return p.isMe ? 'Your turn' : `${p.username}'s turn`
+  return p.isMe && seat.isMe ? 'Your turn' : `${p.username}'s turn`
+}
+
+// A seat's game total split into primary, secondary and bonus points.
+function ScoreSplit({ p }: { p: SessionParticipant }) {
+  const primary = p.rounds.reduce((sum, r) => sum + r.primaryScore, 0)
+  const secondary = p.rounds.reduce((sum, r) => sum + r.secondaryTotal, 0)
+  const bonus = (p.bonuses ?? []).reduce((sum, x) => sum + x.score, 0)
+  return (
+    <p className="game-split">
+      Game: <b>{p.totalScore}</b> · primary {primary} · secondary {secondary}
+      {bonus !== 0 && <> · bonus {bonus}</>}
+    </p>
+  )
+}
+
+// Points outside the rounds, such as end-of-game bonuses. Lines may go below 0 for penalties.
+function BonusLines({
+  session,
+  seat,
+  act,
+}: {
+  session: GameSession
+  seat: SessionParticipant
+  act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
+}) {
+  const lines = seat.bonuses ?? []
+  const save = (next: ScoreLine[]) => act(() => setSessionBonuses(session.id, next, seat.isMe ? undefined : seat.id))
+  return (
+    <>
+      <div className="sub-head">
+        <span className="cell-label">Game bonus</span>
+        <span className="round-total">Outside the rounds</span>
+      </div>
+      {lines.length > 0 && (
+        <ul className="secondary-list" aria-label="Game bonus points">
+          {lines.map((s, idx) => (
+            <li className="secondary-row" key={idx}>
+              <span className="unit-name">{s.name}</span>
+              <Stepper
+                value={s.score}
+                min={-MAX_LINE_SCORE}
+                onChange={(v) => save(lines.map((x, i) => (i === idx ? { ...x, score: v } : x)))}
+              />
+              <button className="icon-btn" aria-label={`Remove ${s.name}`} onClick={() => save(lines.filter((_, i) => i !== idx))}>×</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {lines.length < MAX_SCORE_LINES && (
+        <AddLine placeholder="Add bonus points, such as a painted army…" onAdd={(name) => save([...lines, { name, score: 0 }])} />
+      )}
+    </>
+  )
 }
 
 // Who goes first, and whether phases are tracked. The host changes them at any
@@ -981,7 +1068,7 @@ function Scoreboard({ session }: { session: GameSession }) {
         <li className="score-row" key={p.id}>
           <span className="score-name">{p.username}{p.isMe ? ' (you)' : ''}</span>
           <span className="score-bits">
-            <b>{p.totalScore}</b> vp · {p.currentCp} cp · {p.unitsDestroyed}/{p.unitsTotal} lost
+            <b>{p.totalScore}</b> vp · <span className={p.currentCp < 0 ? 'cp-negative' : undefined}>{p.currentCp} cp</span> · {p.unitsDestroyed}/{p.unitsTotal} lost
           </span>
         </li>
       ))}
@@ -1035,6 +1122,13 @@ function UnitTracker({
 }) {
   // Edit mode swaps the play controls for remove buttons, to fix typed-in mistakes.
   const [editing, setEditing] = useState(false)
+  // Collapsing the list keeps a long army from burying the rest of the screen; remembered per device.
+  const [shown, setShown] = useState(() => localStorage.getItem(UNITS_SHOWN_KEY) !== 'false')
+  const toggleShown = () =>
+    setShown((v) => {
+      localStorage.setItem(UNITS_SHOWN_KEY, String(!v))
+      return !v
+    })
   // Units whose datasheet is expanded.
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(new Set())
   const toggle = (id: string) =>
@@ -1044,21 +1138,32 @@ function UnitTracker({
       return next
     })
   const target = me.isMe ? undefined : me.id
+  // The unit whose status picker is open, and statuses offered: the defaults plus any used in this game.
+  const [statusId, setStatusId] = useState<string | null>(null)
+  const suggestions = uniqueStatuses([
+    ...DEFAULT_STATUSES,
+    ...session.participants.flatMap((p) => p.units.flatMap((u) => u.statuses ?? [])),
+  ])
   return (
     <>
       <div className="sub-head">
-        <span className="cell-label">{me.isMe ? 'Your units' : `${me.username}'s units`}</span>
-        {me.units.length > 0 && (
+        <button type="button" className="units-toggle" aria-expanded={shown} onClick={toggleShown}>
+          <span className="cell-label">{me.isMe ? 'Your units' : `${me.username}'s units`}</span>
+          {me.units.length > 0 && <span className="round-total">{me.unitsDestroyed} of {me.unitsTotal} lost</span>}
+          <span aria-hidden="true">{shown ? '▴' : '▾'}</span>
+        </button>
+        {shown && me.units.length > 0 && (
           <button type="button" className="btn-sm ghost" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
             {editing ? 'Done' : 'Edit'}
           </button>
         )}
       </div>
+      {shown && (
       <div className="unit-group">
           <DetachmentList session={session} seat={me} />
           {me.units.length === 0 && <p className="empty-note left">No units yet. Add them as they hit the table.</p>}
           <ul className="unit-list">
-            {me.units.map((u) => {
+            {orderUnits(me.units).map(({ unit: u, attached }) => {
               // Tapping a unit shows its enhancement text and datasheet, when it has either.
               const enhTexts = (u.enhancements ?? []).filter((x) => x.text)
               const hasDetail = u.datasheet !== null || enhTexts.length > 0
@@ -1077,10 +1182,17 @@ function UnitTracker({
                       {u.wargear.length > 0 && <span className="u-wargear">{u.wargear.join(', ')}</span>}
                     </span>
                   )}
+                  {(u.statuses ?? []).length > 0 && (
+                    <span className="u-statuses">
+                      {u.statuses.map((s) => (
+                        <span key={s.name} className={`u-status${s.clears ? ' clears' : ''}`}>{s.name}</span>
+                      ))}
+                    </span>
+                  )}
                 </>
               )
               return (
-              <li className={`unit-row${u.destroyed ? ' dead' : ''}${open ? ' open' : ''}`} key={u.id}>
+              <li className={`unit-row${u.destroyed ? ' dead' : ''}${open ? ' open' : ''}${attached ? ' attached' : ''}`} key={u.id}>
                 {hasDetail ? (
                   <button type="button" className="unit-main" aria-expanded={open} onClick={() => toggle(u.id)}>
                     {summary}
@@ -1088,25 +1200,56 @@ function UnitTracker({
                 ) : (
                   <div className="unit-main">{summary}</div>
                 )}
-                {editing ? (
+                {!editing && !u.destroyed && (
                   <button
                     type="button"
-                    className="btn-sm danger"
-                    onClick={() => {
-                      if (window.confirm(`Remove ${u.name} from the game?`)) void act(() => removeSessionUnit(session.id, u.id))
-                    }}
+                    className="btn-sm ghost status-btn"
+                    aria-expanded={statusId === u.id}
+                    aria-label={`Statuses for ${u.name}`}
+                    onClick={() => setStatusId((v) => (v === u.id ? null : u.id))}
                   >
-                    Remove
+                    {statusId === u.id ? 'Done' : 'Status'}
                   </button>
+                )}
+                {editing ? (
+                  <div className="unit-controls">
+                    {u.startingModels === 1 && (
+                      <WoundsField
+                        key={`w-${u.wounds ?? ''}`}
+                        unit={u}
+                        onSave={(w) => act(() => updateSessionUnit(session.id, u.id, { wounds: w }))}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className="btn-sm danger"
+                      onClick={() => {
+                        if (window.confirm(`Remove ${u.name} from the game?`)) void act(() => removeSessionUnit(session.id, u.id))
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 ) : (
                   <div className="unit-controls">
-                    <Stepper
-                      value={u.currentModels}
-                      min={0}
-                      max={u.startingModels}
-                      suffix={`/ ${u.startingModels}`}
-                      onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { currentModels: v }))}
-                    />
+                    {u.wounds != null ? (
+                      <Stepper
+                        value={u.woundsLeft ?? 0}
+                        min={0}
+                        max={u.wounds}
+                        suffix={`/ ${u.wounds} W`}
+                        label="wounds"
+                        onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { woundsLeft: v }))}
+                      />
+                    ) : (
+                      <Stepper
+                        value={u.currentModels}
+                        min={0}
+                        max={u.startingModels}
+                        suffix={`/ ${u.startingModels}`}
+                        onChange={(v) => act(() => updateSessionUnit(session.id, u.id, { currentModels: v }))}
+                      />
+                    )}
                     <button
                       className={`btn-sm ${u.destroyed ? 'danger' : 'ghost'}`}
                       onClick={() => act(() => updateSessionUnit(session.id, u.id, { destroyed: !u.destroyed }))}
@@ -1114,6 +1257,20 @@ function UnitTracker({
                       {u.destroyed ? 'Dead' : 'Kill'}
                     </button>
                   </div>
+                )}
+                {editing && (
+                  <AttachSelect
+                    units={me.units}
+                    unit={u}
+                    onChange={(to) => act(() => attachSessionUnit(session.id, u.id, to))}
+                  />
+                )}
+                {!editing && !u.destroyed && statusId === u.id && (
+                  <StatusPicker
+                    unit={u}
+                    suggestions={suggestions}
+                    onSave={(statuses) => act(() => updateSessionUnit(session.id, u.id, { statuses }))}
+                  />
                 )}
                 {open && enhTexts.map((x, i) => (
                   <p className="u-enh-text" key={i}>
@@ -1125,23 +1282,165 @@ function UnitTracker({
               )
             })}
           </ul>
-          <AddUnitForm onAdd={(unit) => act(() => addSessionUnit(session.id, { ...unit, participantId: target }))} />
+          <AddUnitForm
+            targets={attachTargets(me.units, null)}
+            onAdd={(unit) => act(() => addSessionUnit(session.id, { ...unit, participantId: target }))}
+          />
       </div>
+      )}
     </>
   )
 }
 
+const UNITS_SHOWN_KEY = 'bl.liveUnitsShown'
+
+// Units in order, each bodyguard followed by the leaders attached to it.
+function orderUnits(units: SessionUnit[]): { unit: SessionUnit; attached: boolean }[] {
+  const ids = new Set(units.map((u) => u.id))
+  return units
+    .filter((u) => !u.attachedToUnitId || !ids.has(u.attachedToUnitId))
+    .flatMap((top) => [
+      { unit: top, attached: false },
+      ...units.filter((u) => u.attachedToUnitId === top.id).map((u) => ({ unit: u, attached: true })),
+    ])
+}
+
+// Units another can attach to: standalone ones. None when the unit already leads others (null for a new unit).
+function attachTargets(units: SessionUnit[], unit: SessionUnit | null): SessionUnit[] {
+  if (unit && units.some((x) => x.attachedToUnitId === unit.id)) return []
+  return units.filter((t) => t.id !== unit?.id && !t.attachedToUnitId)
+}
+
+// The bodyguard a leader is attached to; the two count as one unit.
+function AttachSelect({
+  units,
+  unit,
+  onChange,
+}: {
+  units: SessionUnit[]
+  unit: SessionUnit
+  onChange: (targetUnitId: string | null) => void
+}) {
+  const targets = attachTargets(units, unit)
+  if (targets.length === 0) return null
+  return (
+    <label className="attach-field">
+      <span className="cp-tag">Attached to</span>
+      <select
+        className="search-box"
+        aria-label={`Unit ${unit.name} is attached to`}
+        value={unit.attachedToUnitId ?? ''}
+        onChange={(e) => onChange(e.target.value || null)}
+      >
+        <option value="">Not attached</option>
+        {targets.map((t) => (
+          <option key={t.id} value={t.id}>{t.name}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+// The server keeps this many statuses per unit.
+const MAX_STATUSES = 6
+const DEFAULT_STATUSES: UnitStatus[] = [
+  { name: 'Battle-shocked', clears: true },
+  { name: 'In reserves', clears: false },
+  { name: 'Embarked', clears: false },
+]
+
+// First of each name, ignoring case.
+function uniqueStatuses(list: UnitStatus[]): UnitStatus[] {
+  const seen = new Set<string>()
+  return list.filter((s) => {
+    const key = s.name.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+// Toggles a unit's statuses: offered ones in one tap, or a new one typed in.
+function StatusPicker({
+  unit,
+  suggestions,
+  onSave,
+}: {
+  unit: SessionUnit
+  suggestions: UnitStatus[]
+  onSave: (statuses: UnitStatus[]) => Promise<boolean>
+}) {
+  const [name, setName] = useState('')
+  const [clears, setClears] = useState(false)
+  const current = unit.statuses ?? []
+  const has = (n: string) => current.some((s) => s.name.toLowerCase() === n.toLowerCase())
+  const full = current.length >= MAX_STATUSES
+  const toggle = (s: UnitStatus) =>
+    onSave(has(s.name) ? current.filter((x) => x.name.toLowerCase() !== s.name.toLowerCase()) : [...current, s])
+  return (
+    <div className="status-picker">
+      <div className="line-suggestions" role="group" aria-label={`Statuses for ${unit.name}`}>
+        {uniqueStatuses([...current, ...suggestions]).map((s) => (
+          <button
+            key={s.name}
+            type="button"
+            className={`status-chip${has(s.name) ? ' on' : ''}`}
+            aria-pressed={has(s.name)}
+            disabled={!has(s.name) && full}
+            onClick={() => void toggle(s)}
+          >
+            {s.name}{s.clears ? ' ↻' : ''}
+          </button>
+        ))}
+      </div>
+      <form
+        className="status-add"
+        onSubmit={(e) => {
+          e.preventDefault()
+          const n = name.trim()
+          if (!n || full || has(n)) return
+          void onSave([...current, { name: n, clears }]).then((ok) => {
+            if (ok) {
+              setName('')
+              setClears(false)
+            }
+          })
+        }}
+      >
+        <input
+          className="search-box"
+          placeholder="New status, e.g. Condemned"
+          aria-label="New status"
+          value={name}
+          maxLength={30}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button className="btn-sm" type="submit" disabled={!name.trim() || full}>Add</button>
+        <label className="game-check status-clears">
+          <input type="checkbox" checked={clears} onChange={(e) => setClears(e.target.checked)} />
+          Clears at this player's next turn
+        </label>
+      </form>
+      <p className="line-hint">↻ clears when this player's next turn starts.</p>
+    </div>
+  )
+}
+
+// Uses logged in the round on screen; new ones go in the current round.
 function ActionPanel({
   session,
   me,
+  round,
   act,
   setError,
 }: {
   session: GameSession
   me: SessionParticipant
+  round: number
   act: (fn: () => Promise<GameSession | void>) => Promise<boolean>
   setError: (m: string | null) => void
 }) {
+  const shown = me.actions.filter((a) => a.roundNumber === round)
   const [kind, setKind] = useState<ActionKind>('Stratagem')
   const [name, setName] = useState('')
   const [cp, setCp] = useState('')
@@ -1168,24 +1467,37 @@ function ActionPanel({
 
   return (
     <>
-      <div className="sub-head"><span className="cell-label">Abilities & stratagems used</span></div>
-      {me.actions.length > 0 && (
+      <div className="sub-head"><span className="cell-label">Abilities & stratagems, round {round}</span></div>
+      {shown.length > 0 && (
         <ul className="action-list">
-          {me.actions.map((a) => (
+          {shown.map((a) => (
             <li className="action-row" key={a.id}>
               <span className={`kind-tag ${a.kind.toLowerCase()}`}>{a.kind === 'Stratagem' ? 'STR' : 'ABL'}</span>
               <span className="action-main">
                 <span className="unit-name">{a.name}</span>
                 <span className="person-sub">
-                  R{a.roundNumber}{a.turnOf ? ` · ${turnLabel(session, a.turnOf)}` : ''}{a.phase ? ` · ${a.phase}` : ''}
-                  {a.cpCost != null ? ` · ${a.cpCost} CP` : ''}
+                  R{a.roundNumber}{a.turnOf ? ` · ${turnLabel(session, a.turnOf, me)}` : ''}{a.phase ? ` · ${a.phase}` : ''}
+                  {a.cpCost != null ? ` · ${a.cpCost} CP${a.refunded ? ' refunded' : ''}` : ''}
                 </span>
               </span>
+              {(a.cpCost ?? 0) > 0 && (
+                <button
+                  type="button"
+                  className={`btn-sm refund-btn${a.refunded ? ' on' : ' ghost'}`}
+                  aria-pressed={a.refunded}
+                  title="Give the CP back, e.g. when an ability refunds it"
+                  onClick={() => act(() => setActionRefunded(session.id, a.id, !a.refunded))}
+                >
+                  {a.refunded ? 'Refunded' : 'Refund'}
+                </button>
+              )}
               <button className="icon-btn" aria-label="Remove" onClick={() => act(() => deleteSessionAction(session.id, a.id))}>×</button>
             </li>
           ))}
         </ul>
       )}
+      {round !== session.currentRound && shown.length === 0 && <p className="line-hint">None logged in round {round}.</p>}
+      {round === session.currentRound && (
       <div className="action-add">
         <div className="segmented sm">
           <button className={kind === 'Stratagem' ? 'active' : ''} onClick={() => setKind('Stratagem')}>Stratagem</button>
@@ -1197,6 +1509,7 @@ function ActionPanel({
           <button className="btn-sm primary" onClick={add}>Log</button>
         </div>
       </div>
+      )}
     </>
   )
 }
@@ -1214,6 +1527,7 @@ function OpponentCard({ p }: { p: SessionParticipant }) {
         <span><b>{p.currentCp}</b> cp</span>
         <span><b>{p.unitsDestroyed}/{p.unitsTotal}</b> lost</span>
       </div>
+      <ScoreSplit p={p} />
       {p.rounds.length > 0 && (
         <div className="opp-rounds">
           {p.rounds.map((r) => (
@@ -1253,6 +1567,7 @@ function FinishedView({ session }: { session: GameSession }) {
                 <span className="person-name">{p.username}{p.isMe ? ' (you)' : ''}</span>
                 <span className="person-sub">{p.unitsDestroyed}/{p.unitsTotal} units lost</span>
               </div>
+              <ScoreSplit p={p} />
               {p.rounds.length > 0 && (
                 <div className="opp-rounds">
                   {p.rounds.map((r) => (
@@ -1282,20 +1597,23 @@ function Stepper({
   min = 0,
   max,
   suffix,
+  label,
 }: {
   value: number
   onChange: (v: number) => void
   min?: number
   max?: number
   suffix?: string
+  // Names what is counted, for screen readers ("Decrease wounds").
+  label?: string
 }) {
   const dec = () => onChange(Math.max(min, value - 1))
   const inc = () => onChange(max != null ? Math.min(max, value + 1) : value + 1)
   return (
     <span className="stepper">
-      <button className="step-btn" aria-label="Decrease" onClick={dec} disabled={value <= min}>−</button>
-      <span className="step-value">{value}{suffix ? ` ${suffix}` : ''}</span>
-      <button className="step-btn" aria-label="Increase" onClick={inc} disabled={max != null && value >= max}>+</button>
+      <button className="step-btn" aria-label={label ? `Decrease ${label}` : 'Decrease'} onClick={dec} disabled={value <= min}>−</button>
+      <span className={`step-value${value < 0 ? ' negative' : ''}`}>{value}{suffix ? ` ${suffix}` : ''}</span>
+      <button className="step-btn" aria-label={label ? `Increase ${label}` : 'Increase'} onClick={inc} disabled={max != null && value >= max}>+</button>
     </span>
   )
 }
@@ -1335,12 +1653,29 @@ function FactionField({
   )
 }
 
-// A unit typed in at the table: name, models, and optional points.
-function AddUnitForm({ onAdd }: { onAdd: (unit: { name: string; models: number | null; points: number | null }) => Promise<boolean> }) {
+// A unit typed in at the table: name, models, and optional points and wounds.
+function AddUnitForm({
+  targets,
+  onAdd,
+}: {
+  // Units a new leader can be attached to.
+  targets: SessionUnit[]
+  onAdd: (unit: {
+    name: string
+    models: number | null
+    points: number | null
+    wounds: number | null
+    attachedToUnitId: string | null
+  }) => Promise<boolean>
+}) {
   const [name, setName] = useState('')
+  const [attachTo, setAttachTo] = useState('')
   const [models, setModels] = useState('')
   const [points, setPoints] = useState('')
+  const [wounds, setWounds] = useState('')
   const toNum = (s: string) => (s.trim() === '' ? null : Number(s))
+  // Wounds are counted for single-model units only.
+  const single = (toNum(models) ?? 1) === 1
   return (
     <form
       className="action-inputs add-unit"
@@ -1348,11 +1683,15 @@ function AddUnitForm({ onAdd }: { onAdd: (unit: { name: string; models: number |
         e.preventDefault()
         const n = name.trim()
         if (!n) return
-        void onAdd({ name: n, models: toNum(models), points: toNum(points) }).then((ok) => {
+        const w = single ? toNum(wounds) : null
+        const to = targets.some((t) => t.id === attachTo) ? attachTo : null
+        void onAdd({ name: n, models: toNum(models), points: toNum(points), wounds: w && w > 0 ? w : null, attachedToUnitId: to }).then((ok) => {
           if (ok) {
             setName('')
             setModels('')
             setPoints('')
+            setWounds('')
+            setAttachTo('')
           }
         })
       }}
@@ -1360,13 +1699,59 @@ function AddUnitForm({ onAdd }: { onAdd: (unit: { name: string; models: number |
       <input className="search-box" placeholder="Unit name" aria-label="Unit name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
       <input className="cp-input" inputMode="numeric" placeholder="Size" aria-label="Models" value={models} onChange={(e) => setModels(e.target.value.replace(/[^0-9]/g, ''))} />
       <input className="cp-input" inputMode="numeric" placeholder="Pts" aria-label="Points" value={points} onChange={(e) => setPoints(e.target.value.replace(/[^0-9]/g, ''))} />
+      <input
+        className="cp-input"
+        inputMode="numeric"
+        placeholder="W"
+        aria-label="Wounds (single-model units)"
+        title="Wounds, to count damage on a single-model unit"
+        value={single ? wounds : ''}
+        disabled={!single}
+        onChange={(e) => setWounds(e.target.value.replace(/[^0-9]/g, ''))}
+      />
       <button className="btn-sm primary" type="submit" disabled={!name.trim()}>Add</button>
+      {targets.length > 0 && (
+        <label className="attach-field">
+          <span className="cp-tag">Attached to</span>
+          <select className="search-box" aria-label="New unit is attached to" value={attachTo} onChange={(e) => setAttachTo(e.target.value)}>
+            <option value="">Not attached</option>
+            {targets.map((t) => (
+              <option key={t.id} value={t.id}>{t.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
     </form>
+  )
+}
+
+// A single-model unit's wounds; empty stops counting them. Saves on blur or Enter.
+function WoundsField({ unit, onSave }: { unit: SessionUnit; onSave: (wounds: number) => void }) {
+  const initial = unit.wounds != null ? String(unit.wounds) : ''
+  const [value, setValue] = useState(initial)
+  return (
+    <input
+      className="cp-input"
+      inputMode="numeric"
+      placeholder="W"
+      aria-label={`Wounds for ${unit.name}`}
+      title="Wounds, to count damage on this model"
+      value={value}
+      onChange={(e) => setValue(e.target.value.replace(/[^0-9]/g, ''))}
+      onBlur={() => {
+        if (value !== initial) onSave(value === '' ? 0 : Number(value))
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur()
+      }}
+      enterKeyHint="done"
+    />
   )
 }
 
 // The server keeps this many primary lines and secondaries per round.
 const MAX_SCORE_LINES = 8
+const MAX_LINE_SCORE = 999
 
 function AddLine({ placeholder, onAdd }: { placeholder: string; onAdd: (name: string) => void }) {
   const [name, setName] = useState('')
