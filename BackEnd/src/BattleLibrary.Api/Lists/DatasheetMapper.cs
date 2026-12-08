@@ -13,8 +13,10 @@ internal static class DatasheetMapper
     private const int MaxWeaponStats = 10;
     private const int MaxName = 120;
     private const int MaxTypeName = 30;
+    private const int MaxCarriedBy = 60;
     private const int MaxAbilities = 30;
     private const int MaxAbilityText = 3000;
+    internal const int MaxPhase = 40;
     private const int MaxKeywords = 40;
     private const int MaxKeyword = 60;
     private const int MaxStatLines = 10;
@@ -42,11 +44,12 @@ internal static class DatasheetMapper
                     Type = Clip(w.Type, MaxTypeName) ?? string.Empty,
                     Stats = Stats(w.Stats, MaxWeaponStats),
                     Keywords = Keywords(w.Keywords),
+                    CarriedBy = Clip(w.CarriedBy, MaxCarriedBy),
                 })
                 .Where(w => w.Name.Length > 0)
                 .Take(MaxWeapons)],
             Abilities = [.. (dto.Abilities ?? [])
-                .Select(a => new DatasheetAbility { Name = Clip(a.Name, MaxName) ?? string.Empty, Text = Clip(a.Text, MaxAbilityText) })
+                .Select(a => new DatasheetAbility { Name = Clip(a.Name, MaxName) ?? string.Empty, Text = Clip(a.Text, MaxAbilityText), Phase = Clip(a.Phase, MaxPhase) })
                 .Where(a => a.Name.Length > 0 || a.Text is not null)
                 .Take(MaxAbilities)],
             Keywords = Keywords(dto.Keywords),
@@ -60,8 +63,8 @@ internal static class DatasheetMapper
         : new DatasheetDto(
             [.. (sheet.StatLines ?? []).Select(l => new StatLineDto(l.Name, [.. l.Stats.Select(s => new StatDto(s.Label, s.Value))]))],
             [.. sheet.Weapons.Select(w => new WeaponDto(
-                w.Name, w.Type, [.. w.Stats.Select(s => new StatDto(s.Label, s.Value))], [.. w.Keywords]))],
-            [.. sheet.Abilities.Select(a => new AbilityDto(a.Name, a.Text))],
+                w.Name, w.Type, [.. w.Stats.Select(s => new StatDto(s.Label, s.Value))], [.. w.Keywords], w.CarriedBy))],
+            [.. sheet.Abilities.Select(a => new AbilityDto(a.Name, a.Text, a.Phase))],
             [.. sheet.Keywords],
             [.. sheet.FactionKeywords]);
 

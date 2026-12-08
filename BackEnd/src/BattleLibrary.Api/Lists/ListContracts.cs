@@ -43,9 +43,14 @@ public sealed record StatDto(string Label, string Value);
 public sealed record StatLineDto(string Name, IReadOnlyList<StatDto>? Stats = null);
 
 public sealed record WeaponDto(
-    string Name, string? Type = null, IReadOnlyList<StatDto>? Stats = null, IReadOnlyList<string>? Keywords = null);
+    string Name,
+    string? Type = null,
+    IReadOnlyList<StatDto>? Stats = null,
+    IReadOnlyList<string>? Keywords = null,
+    string? CarriedBy = null);
 
-public sealed record AbilityDto(string Name, string? Text = null);
+// Phase is a phase name or "Any", for the reference sheet's turn checklist.
+public sealed record AbilityDto(string Name, string? Text = null, string? Phase = null);
 
 // The same shape is read and written; null lists count as empty.
 public sealed record DatasheetDto(
@@ -133,4 +138,58 @@ public sealed record ArmyListDto(
     bool AiRead,
     IReadOnlyList<ListForceDto> Forces,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<ListEntryDto> Entries);
+    IReadOnlyList<ListEntryDto> Entries,
+    Guid? RulesPackId = null);
+
+// Picks the owner's rules pack for a list's reference sheet; null clears it.
+public sealed record SetRulesPackRequest(Guid? RulesPackId);
+
+// A rules pack's fields. The game system is set on create and kept after that.
+// Lists replace the pack's current ones whole; null counts as empty.
+public sealed record RulesPackRequest(
+    string? GameSystemKey,
+    string? Name,
+    string? Legend = null,
+    IReadOnlyList<PackRuleDto>? Rules = null,
+    IReadOnlyList<StratagemDto>? Stratagems = null,
+    IReadOnlyList<ChecklistLineDto>? Checklist = null,
+    IReadOnlyList<string>? LookupKeywords = null);
+
+// Detachment limits a rule or stratagem to lists with that detachment; phase is
+// a phase name or "Any" and puts it on the turn checklist. Rows are table cells.
+public sealed record PackRuleDto(
+    string Name,
+    string? Kind = null,
+    string? Detachment = null,
+    string? Summary = null,
+    string? Phase = null,
+    string? Text = null,
+    IReadOnlyList<string>? Steps = null,
+    IReadOnlyList<string>? Columns = null,
+    IReadOnlyList<IReadOnlyList<string>>? Rows = null,
+    string? Note = null);
+
+public sealed record StratagemDto(
+    string Name,
+    string? Type = null,
+    string? Cp = null,
+    string? Detachment = null,
+    string? Phase = null,
+    string? When = null,
+    string? Target = null,
+    string? Effect = null);
+
+public sealed record ChecklistLineDto(string Phase, string Text);
+
+public sealed record RulesPackDto(
+    Guid Id,
+    string GameSystemKey,
+    string Name,
+    string? Legend,
+    IReadOnlyList<PackRuleDto> Rules,
+    IReadOnlyList<StratagemDto> Stratagems,
+    IReadOnlyList<ChecklistLineDto> Checklist,
+    IReadOnlyList<string> LookupKeywords,
+    // How many of the owner's lists use it.
+    int ListCount,
+    DateTimeOffset UpdatedAt);

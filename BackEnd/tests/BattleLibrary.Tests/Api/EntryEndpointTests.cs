@@ -52,7 +52,7 @@ public class EntryEndpointTests(ApiFactory api)
             StatLines: [new("", [new("M", "6\""), new("T", " "), new("A very long label", "4"), new("", "3+")])],
             Weapons:
             [
-                new("Bolt rifle", "Ranged", [new("A", "2"), new("S", "")], ["Assault", "assault", " "]),
+                new("Bolt rifle", "Ranged", [new("A", "2"), new("S", "")], ["Assault", "assault", " "], "  4 Intercessors "),
                 new(" ", "Melee", [new("A", "3")]),
             ],
             Abilities: [new("Oath", "Re-roll"), new("", "Text only"), new(" ", " ")],
@@ -67,6 +67,7 @@ public class EntryEndpointTests(ApiFactory api)
         Assert.Equal("Ranged", weapon.Type);
         Assert.Equal("A", Assert.Single(weapon.Stats!).Label);
         Assert.Equal(["Assault"], weapon.Keywords);
+        Assert.Equal("4 Intercessors", weapon.CarriedBy);
         Assert.Equal(["Oath", ""], stored.Abilities!.Select(a => a.Name));
         Assert.Equal(["Infantry", "Battleline"], stored.Keywords);
         Assert.Equal(["Faction"], stored.FactionKeywords);

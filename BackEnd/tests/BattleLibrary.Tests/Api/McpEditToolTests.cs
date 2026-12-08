@@ -17,7 +17,7 @@ namespace BattleLibrary.Tests.Api;
 [Collection(ApiCollection.Name)]
 public class McpEditToolTests(ApiFactory api)
 {
-    private static readonly string[] EditTools = ["create_army_list", "update_army_list", "set_detachment", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset"];
+    private static readonly string[] EditTools = ["create_army_list", "update_army_list", "set_detachment", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset", "create_rules_pack", "update_rules_pack", "set_pack_rule", "set_stratagem", "use_rules_pack"];
 
     [Fact]
     public async Task A_read_only_connection_sees_no_edit_tools_and_cannot_call_them()
@@ -44,7 +44,7 @@ public class McpEditToolTests(ApiFactory api)
         var tools = await mcp.ToolNamesAsync();
 
         Assert.All(EditTools, t => Assert.Contains(t, tools));
-        Assert.Equal(22, tools.Count);
+        Assert.Equal(29, tools.Count);
         Assert.DoesNotContain(tools, t => t.Contains("delete") || t.Contains("remove"));
     }
 
@@ -453,6 +453,41 @@ public class McpEditToolTests(ApiFactory api)
         Assert.Equal("Sergeant", preset.UnitName);
         Assert.Equal("3", Assert.Single(Assert.Single(preset.Datasheet!.StatLines!).Stats!).Value);
         Assert.Equal("Re-roll one hit roll.", Assert.Single(preset.Enhancements).Text);
+    }
+
+    [Fact]
+    public async Task Rules_pack_tools_build_a_pack_and_pick_it_for_a_list()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync(system: "wh40k");
+
+        var pack = await mcp.CallOkAsync("create_rules_pack", new { gameSystemKey = "wh40k", name = "Thousand Sons", lookupKeywords = new[] { "Psyker" } });
+        var packId = pack.GetProperty("id").GetGuid();
+        await mcp.CallOkAsync("set_pack_rule", new
+        {
+            packId,
+            name = "Kindred Sorcery",
+            kind = "Detachment rule",
+            detachment = "Grand Coven",
+            rows = new[] { new[] { "Psychic Maelstrom", "+1 to wound" } },
+        });
+        await mcp.CallOkAsync("set_pack_rule", new { packId, name = "kindred sorcery", detachment = "grand coven", text = "Replaced." });
+        await mcp.CallOkAsync("set_stratagem", new { packId, name = "Arcane Focus", cp = "1", phase = "Shooting" });
+        await mcp.CallOkAsync("update_rules_pack", new { packId, legend = "MW = mortal wounds" });
+        await mcp.CallOkAsync("use_rules_pack", new { listId = list.Id, packId });
+
+        var saved = await user.GetAsync($"/api/rules-packs/{packId}").ReadAsync<RulesPackDto>();
+        var rule = Assert.Single(saved.Rules);
+        Assert.Equal("Replaced.", rule.Text);
+        Assert.Empty(rule.Rows!);
+        Assert.Equal("1", Assert.Single(saved.Stratagems).Cp);
+        Assert.Equal("MW = mortal wounds", saved.Legend);
+        Assert.Equal(["Psyker"], saved.LookupKeywords);
+        Assert.Equal(packId, (await user.GetListAsync(list.Id)).RulesPackId);
+
+        var read = await mcp.CallOkAsync("get_rules_pack", new { packId });
+        Assert.Equal("Thousand Sons", read.GetProperty("name").GetString());
     }
 
     [Fact]

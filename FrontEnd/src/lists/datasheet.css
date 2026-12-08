@@ -101,6 +101,15 @@
   font-weight: 700;
   text-transform: uppercase;
 }
+.unit-form .ds-stat .ds-stat-fixed {
+  display: block;
+  border: 1px solid transparent;
+  line-height: normal;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ds-add-row {
   display: flex;
   gap: 18px;
@@ -182,6 +191,11 @@
   font-size: 0.7rem;
   font-weight: 600;
 }
+.dsv-carried {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 500;
+}
 .dsv-ability {
   margin: 0;
   overflow-wrap: anywhere;
@@ -209,3 +223,29 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+.ds-phase {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.ds-phase select { flex: 1; min-width: 0; }
+
+/* Rules pack editor (shares the unit form sheet) */
+.pack-intro,
+.pack-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.pack-intro { margin-bottom: 12px; }
+.pack-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.pack-form .ds-add-row { flex-wrap: wrap; column-gap: 18px; row-gap: 0; }
+.ds-row .pack-phase { flex: 0 0 auto; max-width: 42%; }
+.pack-field-row { display: flex; gap: 6px; align-items: center; }
+.pack-field-row select { flex: 1 1 auto; min-width: 0; }

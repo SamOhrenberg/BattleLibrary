@@ -53,12 +53,16 @@ public class DatasheetWeapon
     // Weapon abilities, e.g. "Devastating Wounds".
     public List<string> Keywords { get; set; } = [];
 
+    // Which models carry it, e.g. "9 Rubric Marines"; blank for the whole unit.
+    public string? CarriedBy { get; set; }
+
     public DatasheetWeapon Copy() => new()
     {
         Name = Name,
         Type = Type,
         Stats = [.. Stats.Select(s => s.Copy())],
         Keywords = [.. Keywords],
+        CarriedBy = CarriedBy,
     };
 }
 
@@ -67,7 +71,10 @@ public class DatasheetAbility
     public string Name { get; set; } = string.Empty;
     public string? Text { get; set; }
 
-    public DatasheetAbility Copy() => new() { Name = Name, Text = Text };
+    // A phase name or "Any", for the turn checklist; blank leaves it off.
+    public string? Phase { get; set; }
+
+    public DatasheetAbility Copy() => new() { Name = Name, Text = Text, Phase = Phase };
 }
 
 // An upgrade taken by a unit; its points add to the unit's cost. Text is the

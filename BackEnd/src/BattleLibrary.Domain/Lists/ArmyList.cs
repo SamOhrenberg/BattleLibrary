@@ -20,6 +20,9 @@ public class ArmyList : Entity
     public int? PointsLimit { get; set; }
     public string? Notes { get; set; }
 
+    // The owner's rules pack for the reference sheet, if any.
+    public Guid? RulesPackId { get; set; }
+
     // Highlighted on the owner's public profile.
     public bool Featured { get; set; }
 

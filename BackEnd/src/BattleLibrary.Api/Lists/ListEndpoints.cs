@@ -27,6 +27,7 @@ public static partial class ListEndpoints
         group.MapPost("/{id:guid}/duplicate", DuplicateList);
         group.MapDelete("/{id:guid}", DeleteList);
         group.MapPost("/{id:guid}/featured", SetFeatured);
+        group.MapPut("/{id:guid}/rules-pack", SetRulesPack);
         group.MapPost("/{id:guid}/forces", AddForce);
         group.MapPut("/{id:guid}/forces/{forceId:guid}", RenameForce);
         group.MapDelete("/{id:guid}/forces/{forceId:guid}", RemoveForce);
@@ -98,7 +99,13 @@ public static partial class ListEndpoints
         {
             return Results.NotFound();
         }
+        var system = list.GameSystemKey;
         ApplyListFields(list, request, await GameSystemEndpoints.NormalizeKey(db, request.GameSystemKey, ct));
+        // A pack belongs to one game system.
+        if (list.GameSystemKey != system)
+        {
+            list.RulesPackId = null;
+        }
         return await Save(db, list, principal, ct);
     }
 
@@ -154,6 +161,7 @@ public static partial class ListEndpoints
             Detachments = [.. source.Detachments.Select(d => d.Copy())],
             PointsLimit = source.PointsLimit,
             Notes = source.Notes,
+            RulesPackId = source.RulesPackId,
             AiEdited = source.AiEdited || McpSetup.IsAssistant(principal),
             AiRead = source.AiRead || McpSetup.IsAssistant(principal),
             Forces = [.. forceBySource.Values],
@@ -617,7 +625,7 @@ public static partial class ListEndpoints
         return new ArmyListDto(
             list.Id, list.Name, list.GameSystemKey, list.FactionName,
             [.. (list.Detachments ?? []).Select(d => new DetachmentDto(d.Name, d.Points, d.Rules))], list.PointsLimit, list.Notes,
-            Total(list), list.Featured, list.AiEdited, list.AiRead, forces, list.UpdatedAt, entries);
+            Total(list), list.Featured, list.AiEdited, list.AiRead, forces, list.UpdatedAt, entries, list.RulesPackId);
     }
 
     private static IResult Problem(string field, string message) =>

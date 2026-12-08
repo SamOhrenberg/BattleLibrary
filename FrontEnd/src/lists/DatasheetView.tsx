@@ -66,6 +66,7 @@ function WeaponGroup({ title, weapons }: { title: string; weapons: DatasheetWeap
         <div className="dsv-weapon" key={i}>
           <div className="dsv-weapon-name">
             {w.name}
+            {w.carriedBy && <span className="dsv-carried">{w.carriedBy}</span>}
             {w.keywords.map((k) => (
               <span className="dsv-chip" key={k}>{k}</span>
             ))}

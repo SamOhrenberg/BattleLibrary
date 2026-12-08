@@ -73,6 +73,8 @@ export interface ArmyList {
   forces: ListForce[]
   updatedAt: string
   entries: ListEntry[]
+  // The owner's rules pack for the reference sheet.
+  rulesPackId: string | null
 }
 
 export interface ListFields {
@@ -132,6 +134,10 @@ export function deleteList(id: string): Promise<void> {
 
 export function duplicateList(id: string): Promise<ArmyList> {
   return send<ArmyList>(`/api/lists/${id}/duplicate`, 'POST')
+}
+
+export function setListRulesPack(id: string, rulesPackId: string | null): Promise<ArmyList> {
+  return send<ArmyList>(`/api/lists/${id}/rules-pack`, 'PUT', { rulesPackId })
 }
 
 export function setListFeatured(id: string, featured: boolean): Promise<ArmyList> {

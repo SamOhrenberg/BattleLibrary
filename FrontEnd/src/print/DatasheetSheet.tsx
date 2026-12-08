@@ -1,0 +1,32 @@
+import type { GameSystem } from '../lib/gameSystems'
+import { detachmentNames, type ArmyList } from '../lib/lists'
+import type { SheetBlock, SheetContent } from './FitPages'
+import { SheetHead } from './SheetHead'
+import { DatasheetCard } from './DatasheetCard'
+import { pointsText, printSections } from './units'
+
+// One card per unit with its stats, weapons, abilities and keywords, two columns a page.
+export function datasheetSheet(list: ArmyList, system: GameSystem): SheetContent {
+  const usesPoints = system.usesPoints || list.total > 0
+  const ledBy = new Map<string, string[]>()
+  for (const e of list.entries) {
+    if (e.attachedToEntryId) ledBy.set(e.attachedToEntryId, [...(ledBy.get(e.attachedToEntryId) ?? []), e.name])
+  }
+  const rows = printSections(list).flatMap((s) => s.groups.flatMap((g) => g.rows))
+  const blocks: SheetBlock[] = rows.map((row) => ({
+    key: row.entry.id,
+    node: <DatasheetCard row={row} system={system} usesPoints={usesPoints} ledBy={ledBy.get(row.entry.id) ?? []} />,
+  }))
+
+  const header = (
+    <SheetHead
+      title={list.name}
+      sub={[
+        'Datasheets',
+        detachmentNames(list),
+        usesPoints ? (list.pointsLimit ? `${pointsText(list.total)} / ${pointsText(list.pointsLimit)} pts` : `${pointsText(list.total)} pts`) : null,
+      ]}
+    />
+  )
+  return { name: 'Datasheets', className: 'sheet-ds', header, blocks, columns: 2, maxFs: 8 }
+}

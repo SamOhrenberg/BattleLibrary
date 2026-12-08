@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { splitKeywords, type DatasheetStat } from '../lib/datasheet'
 import { weaponColumns, type GameSystem } from '../lib/gameSystems'
+import { phaseLabel, phaseOptions } from '../lib/rulesPacks'
 import { blankStats, type SheetDraft, type WeaponDraft } from './sheetDraft'
 import './datasheet.css'
 
@@ -80,7 +81,7 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
               />
               <RemoveButton label="Remove stat line" onClick={() => patch({ statLines: dropAt(draft.statLines, i) })} />
             </div>
-            <StatGrid stats={l.stats} onChange={(stats) => patch({ statLines: setAt(draft.statLines, i, { ...l, stats }) })} />
+            <StatGrid stats={l.stats} fixed={system.unitStats} onChange={(stats) => patch({ statLines: setAt(draft.statLines, i, { ...l, stats }) })} />
             <button
               type="button"
               className="link-button ds-add"
@@ -131,12 +132,19 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
               )}
               <RemoveButton label="Remove weapon" onClick={() => patch({ weapons: dropAt(draft.weapons, i) })} />
             </div>
-            <StatGrid stats={w.stats} onChange={(stats) => patch({ weapons: setAt(draft.weapons, i, { ...w, stats }) })} />
+            <StatGrid stats={w.stats} fixed={w.type ? weaponColumns(system, w.type) : []} onChange={(stats) => patch({ weapons: setAt(draft.weapons, i, { ...w, stats }) })} />
             <input
               value={w.keywords}
               placeholder="Abilities, comma separated"
               aria-label="Weapon abilities"
               onChange={(ev) => patch({ weapons: setAt(draft.weapons, i, { ...w, keywords: ev.target.value }) })}
+            />
+            <input
+              value={w.carriedBy}
+              maxLength={60}
+              placeholder="Carried by (optional), e.g. 9 Rubric Marines"
+              aria-label="Models that carry this weapon"
+              onChange={(ev) => patch({ weapons: setAt(draft.weapons, i, { ...w, carriedBy: ev.target.value }) })}
             />
           </div>
         ))}
@@ -176,9 +184,14 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
               aria-label="Ability text"
               onChange={(ev) => patch({ abilities: setAt(draft.abilities, i, { ...a, text: ev.target.value }) })}
             />
+            <PhasePick
+              system={system}
+              value={a.phase}
+              onChange={(phase) => patch({ abilities: setAt(draft.abilities, i, { ...a, phase }) })}
+            />
           </div>
         ))}
-        <button type="button" className="link-button ds-add" onClick={() => patch({ abilities: [...draft.abilities, { name: '', text: '' }] })}>
+        <button type="button" className="link-button ds-add" onClick={() => patch({ abilities: [...draft.abilities, { name: '', text: '', phase: '' }] })}>
           + Ability
         </button>
       </Section>
@@ -203,7 +216,7 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
 }
 
 function newWeapon(system: GameSystem, type: string): WeaponDraft {
-  return { name: '', type, stats: blankStats(type ? weaponColumns(system, type) : []), keywords: '' }
+  return { name: '', type, stats: blankStats(type ? weaponColumns(system, type) : []), keywords: '', carriedBy: '' }
 }
 
 // The system's weapon types, plus a saved type it no longer defines.
@@ -225,20 +238,30 @@ function changeType(w: WeaponDraft, type: string, system: GameSystem): WeaponDra
   return { ...w, type, stats: [...stats, ...added] }
 }
 
-// One small cell per stat: an editable label above its value.
-function StatGrid({ stats, onChange }: { stats: DatasheetStat[]; onChange: (next: DatasheetStat[]) => void }) {
+// One small cell per stat; only stats the system doesn't define get an editable name.
+function StatGrid({ stats, fixed, onChange }: { stats: DatasheetStat[]; fixed: string[]; onChange: (next: DatasheetStat[]) => void }) {
+  // Labels typed in this session stay editable even once they match a column.
+  const [typed, setTyped] = useState<ReadonlySet<number>>(new Set())
+  const isFixed = (s: DatasheetStat, i: number) => !typed.has(i) && fixed.some((f) => f.toLowerCase() === s.label.trim().toLowerCase())
   return (
     <div className="ds-stats">
       {stats.map((s, i) => (
         <div className="ds-stat" key={i}>
-          <input
-            className="ds-stat-label"
-            value={s.label}
-            maxLength={12}
-            placeholder="Stat"
-            aria-label="Stat name"
-            onChange={(ev) => onChange(stats.map((x, j) => (j === i ? { ...x, label: ev.target.value } : x)))}
-          />
+          {isFixed(s, i) ? (
+            <span className="ds-stat-label ds-stat-fixed">{s.label}</span>
+          ) : (
+            <input
+              className="ds-stat-label"
+              value={s.label}
+              maxLength={12}
+              placeholder="Stat"
+              aria-label="Stat name"
+              onChange={(ev) => {
+                setTyped((t) => new Set(t).add(i))
+                onChange(stats.map((x, j) => (j === i ? { ...x, label: ev.target.value } : x)))
+              }}
+            />
+          )}
           <input
             className="ds-stat-value"
             value={s.value}
@@ -253,8 +276,25 @@ function StatGrid({ stats, onChange }: { stats: DatasheetStat[]; onChange: (next
   )
 }
 
+// Puts an item on the reference sheet's turn checklist under a phase.
+export function PhasePick({ system, value, onChange }: { system: GameSystem; value: string; onChange: (phase: string) => void }) {
+  return (
+    <label className="ds-phase">
+      Turn checklist
+      <select value={value} onChange={(ev) => onChange(ev.target.value)}>
+        <option value="">Not listed</option>
+        {phaseOptions(system, value).map((p) => (
+          <option key={p} value={p}>
+            {phaseLabel(p)}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 // Starts open when it already holds something; after that the player decides.
-function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
+export function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   const [open, setOpen] = useState(count > 0)
   return (
     <details className="ds-sec" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -267,7 +307,7 @@ function Section({ title, count, children }: { title: string; count: number; chi
   )
 }
 
-function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
+export function RemoveButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button type="button" className="icon-btn ds-x" aria-label={label} onClick={onClick}>
       ×

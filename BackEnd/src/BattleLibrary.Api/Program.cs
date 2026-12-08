@@ -162,6 +162,7 @@ app.MapAdminEndpoints();
 app.MapGameSystemEndpoints();
 app.MapListEndpoints();
 app.MapPresetEndpoints();
+app.MapRulesPackEndpoints();
 app.MapSocialEndpoints();
 app.MapGameEndpoints();
 app.MapGameSessionEndpoints();

@@ -356,7 +356,6 @@ function CreateForm({ onCreated, onCancel }: { onCreated: (list: ArmyList) => vo
   const systems = useGameSystems()
   const [systemKey, setSystemKey] = useState<string>(systems[0]?.key ?? 'other')
   const [faction, setFaction] = useState('')
-  const [detachment, setDetachment] = useState('')
   const [limit, setLimit] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -371,7 +370,6 @@ function CreateForm({ onCreated, onCancel }: { onCreated: (list: ArmyList) => vo
         name,
         gameSystemKey: systemKey,
         factionName: faction,
-        detachments: detachment.trim() ? [{ name: detachment, points: null, rules: null }] : [],
         pointsLimit: Number.isNaN(parsed) ? null : parsed,
       })
       onCreated(list)
@@ -404,10 +402,6 @@ function CreateForm({ onCreated, onCancel }: { onCreated: (list: ArmyList) => vo
       </div>
 
       <div className="create-grid" data-tour="create-limit">
-        <label>
-          Detachment (optional)
-          <input value={detachment} onChange={(e) => setDetachment(e.target.value)} maxLength={200} />
-        </label>
         <label>
           Points limit (optional)
           <input

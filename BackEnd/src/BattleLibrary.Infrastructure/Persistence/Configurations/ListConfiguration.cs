@@ -21,6 +21,11 @@ public sealed class ArmyListConfiguration : IEntityTypeConfiguration<ArmyList>
             .HasForeignKey(l => l.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasOne<RulesPack>()
+            .WithMany()
+            .HasForeignKey(l => l.RulesPackId)
+            .OnDelete(DeleteBehavior.SetNull);
+
         builder.HasMany(l => l.Entries)
             .WithOne(e => e.ArmyList)
             .HasForeignKey(e => e.ArmyListId)
@@ -76,7 +81,28 @@ public sealed class LoadoutPresetConfiguration : IEntityTypeConfiguration<Loadou
             .OnDelete(DeleteBehavior.Cascade);
     }
 }
+public sealed class RulesPackConfiguration : IEntityTypeConfiguration<RulesPack>
+{
+    public void Configure(EntityTypeBuilder<RulesPack> builder)
+    {
+        builder.Property(p => p.GameSystemKey).IsRequired().HasMaxLength(100);
+        builder.Property(p => p.Name).IsRequired().HasMaxLength(120);
+        builder.Property(p => p.Legend).HasMaxLength(400);
+        builder.OwnsMany(p => p.Rules, r =>
+        {
+            r.ToJson();
+            r.OwnsMany(x => x.Rows);
+        });
+        builder.OwnsMany(p => p.Stratagems, s => s.ToJson());
+        builder.OwnsMany(p => p.Checklist, c => c.ToJson());
+        builder.HasIndex(p => new { p.UserId, p.GameSystemKey });
 
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(p => p.UserId)
+            .OnDelete(DeleteBehavior.Cascade);
+    }
+}
 
 public sealed class GameSystemConfiguration : IEntityTypeConfiguration<GameSystem>
 {

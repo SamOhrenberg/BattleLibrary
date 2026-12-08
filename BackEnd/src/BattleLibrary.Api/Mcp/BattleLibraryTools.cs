@@ -73,6 +73,22 @@ public sealed class BattleLibraryTools
         return Serialize(list with { AiRead = true });
     }
 
+    [McpServerTool(Name = "list_rules_packs", Title = "List my rules packs", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("The player's rules packs: their own notes on an army's rules for one game system (army and detachment rules, stratagems, turn checklist lines and quick lookup keywords), which their lists pick for the printed reference sheet. Each comes with its full contents and how many lists use it. An army list's rulesPackId names the pack it uses.")]
+    public static async Task<string> ListRulesPacks(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("Only packs for this game system key, from list_game_systems.")] string? gameSystemKey = null,
+        CancellationToken ct = default) =>
+        Unwrap(await ListEndpoints.GetRulesPacks(gameSystemKey, Principal(context), db, ct));
+
+    [McpServerTool(Name = "get_rules_pack", Title = "Get a rules pack", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("One of the player's rules packs in full: rules (kind, name, detachment, summary, phase, text, steps, table columns and rows, note), stratagems (name, type, CP, detachment, phase, when, target, effect), checklist lines, lookup keywords and legend.")]
+    public static async Task<string> GetRulesPack(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The pack id, from list_rules_packs or an army list's rulesPackId.")] Guid packId,
+        CancellationToken ct = default) =>
+        Unwrap(await ListEndpoints.GetRulesPack(packId, Principal(context), db, ct));
+
     [McpServerTool(Name = "list_game_systems", Title = "List game systems", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The game systems defined on this instance, which every list and game names by key: display name, unit stat columns, weapon types and their columns, battle sizes and their points caps, whether games use points, round phases and count, and the labels the system uses (e.g. Operative for Unit).")]
     public static async Task<string> ListGameSystems(BattleLibraryDbContext db, CancellationToken ct) =>

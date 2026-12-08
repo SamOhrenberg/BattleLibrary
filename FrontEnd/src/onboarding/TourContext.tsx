@@ -53,8 +53,8 @@ export const TOUR_STEPS: TourStep[] = [
   },
   {
     target: 'create-limit',
-    title: 'Detachment and points',
-    body: 'Write in a detachment and a points limit if your game uses them. Nothing here is checked against the rules.',
+    title: 'Points limit',
+    body: 'Set a points limit if your game uses one. Detachments go on the list itself. Nothing here is checked against the rules.',
     placement: 'bottom',
   },
   {

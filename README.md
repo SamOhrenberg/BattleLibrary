@@ -42,6 +42,12 @@ It is self-hosted: run it on your own server with Docker Compose (see
   marker, attaching one unit to another, units embarked in transports (a
   leader rides with the unit it leads), reusable unit presets, a printable
   play view, and plain-text export.
+- **Print sheets:** print a list on Letter or A4 as an army roster, datasheet
+  cards and a rules reference, each sized to fit its pages, in plain black and
+  white. The reference sheet comes from a rules pack: your own notes on an
+  army's rules, stratagems and turn reminders, reused by every list of that
+  game system and filtered to each list's detachments. Unit abilities tagged
+  with a phase join its turn checklist.
 - **Friends and profiles:** username search, friend requests, public or private
   profiles.
 - **Game tracking:** log a finished game, or run a live session with
@@ -262,9 +268,11 @@ disconnecting an app under Profile > Connected apps cuts it off immediately.
 Tools: `get_my_account`, `list_army_lists`, `get_army_list`,
 `list_game_systems`, `list_games`, `get_game`, `get_game_stats`,
 `list_live_games`, `get_live_game`, `list_friends`, `get_player_profile`,
-`search_players`. Connections allowed to edit also get `create_army_list`,
-`update_army_list`, `set_detachment`, `add_unit`, `update_unit`, `set_stat_line`, `set_warlord`, `attach_unit`,
-`embark_unit` and `save_preset`.
+`search_players`, `list_rules_packs`, `get_rules_pack`. Connections allowed to
+edit also get `create_army_list`, `update_army_list`, `set_detachment`,
+`add_unit`, `update_unit`, `set_stat_line`, `set_warlord`, `attach_unit`,
+`embark_unit`, `save_preset`, `create_rules_pack`, `update_rules_pack`,
+`set_pack_rule`, `set_stratagem` and `use_rules_pack`.
 No tool deletes anything. All
 tools follow the same ownership, visibility and text-length rules as the app.
 Every list a tool shows, in full or as a summary (`list_army_lists`,

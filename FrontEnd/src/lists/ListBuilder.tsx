@@ -13,6 +13,7 @@ import {
   removeForce,
   renameForce,
   reorderEntries,
+  setListRulesPack,
   setWarlord,
   updateEntry,
   updateList,
@@ -21,12 +22,15 @@ import {
   type ListEntry,
 } from '../lib/lists'
 import { createPreset, deletePreset, getPresets, type UnitPreset } from '../lib/presets'
+import { getRulesPacks, type RulesPack } from '../lib/rulesPacks'
 import { useTour } from '../onboarding/TourContext'
 import { useToast } from '../ui/Toast'
 import { OverflowMenu } from '../ui/OverflowMenu'
 import { listToText } from './exportList'
 import { PlayView } from './PlayView'
+import { PrintView } from '../print/PrintView'
 import { UnitForm, type UnitFormResult } from './UnitForm'
+import { RulesPackEditor } from './RulesPackEditor'
 import { entryTree, itemEntries, itemIds, type EntryItem } from './entryTree'
 import { AiTags } from '../ui/AiTags'
 import './datasheet.css'
@@ -87,7 +91,11 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<FormState | null>(null)
   const [presets, setPresets] = useState<UnitPreset[]>([])
+  const [packs, setPacks] = useState<RulesPack[]>([])
+  // The pack being edited; an empty object makes a new one.
+  const [packEditor, setPackEditor] = useState<{ pack?: RulesPack } | null>(null)
   const [showPlay, setShowPlay] = useState(false)
+  const [showPrint, setShowPrint] = useState(false)
   const [showDetails, setShowDetails] = useState(false)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const [renamingForce, setRenamingForce] = useState<{ id: string; name: string } | null>(null)
@@ -112,6 +120,12 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     getPresets(list.gameSystemKey)
       .then(setPresets)
       .catch(() => setPresets([]))
+  }, [list.gameSystemKey])
+
+  useEffect(() => {
+    getRulesPacks(list.gameSystemKey)
+      .then(setPacks)
+      .catch(() => setPacks([]))
   }, [list.gameSystemKey])
 
   const tree = useMemo(() => entryTree(list), [list])
@@ -465,6 +479,23 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     )
   }
 
+  const currentPack = packs.find((p) => p.id === list.rulesPackId)
+
+  const pickPack = (id: string | null) => run(() => setListRulesPack(list.id, id))
+
+  function packSaved(pack: RulesPack) {
+    const isNew = !packs.some((p) => p.id === pack.id)
+    setPacks((all) => [...all.filter((p) => p.id !== pack.id), pack].sort((a, b) => a.name.localeCompare(b.name)))
+    setPackEditor(null)
+    if (isNew) void pickPack(pack.id)
+  }
+
+  function packDeleted(id: string) {
+    setPacks((all) => all.filter((p) => p.id !== id))
+    setPackEditor(null)
+    if (list.rulesPackId === id) setList((l) => ({ ...l, rulesPackId: null }))
+  }
+
   const subtitle = [system.name, list.factionName, detachmentNames(list)].filter(Boolean).join(' · ')
 
   const setDetachment = (i: number, patch: Partial<DetachmentDraft>) =>
@@ -517,6 +548,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
               label="More list actions"
               items={[
                 { label: 'Play view', onSelect: () => setShowPlay(true) },
+                { label: 'Print sheets', onSelect: () => setShowPrint(true) },
                 { label: 'Copy as text', onSelect: () => void copyText() },
                 { label: 'Download .txt', onSelect: downloadText },
                 { label: 'Add section', onSelect: () => void addSection() },
@@ -621,6 +653,33 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
                 + {system.detachmentLabel}
               </button>
             )}
+          </div>
+          <div className="setup-field">
+            <span>Rules pack</span>
+            <div className="pack-field-row">
+              <select
+                value={list.rulesPackId ?? ''}
+                aria-label="Rules pack"
+                disabled={busy}
+                onChange={(e) => void pickPack(e.target.value || null)}
+              >
+                <option value="">None</option>
+                {packs.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              {currentPack && (
+                <button type="button" className="btn" onClick={() => setPackEditor({ pack: currentPack })}>
+                  Edit
+                </button>
+              )}
+              <button type="button" className="btn" onClick={() => setPackEditor({})}>
+                New
+              </button>
+            </div>
+            <p className="pack-hint">Army rules, stratagems and turn reminders for the printed reference sheet.</p>
           </div>
           <label className="setup-field">
             <span>Notes</span>
@@ -740,6 +799,17 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
       )}
 
       {showPlay && <PlayView list={list} onClose={() => setShowPlay(false)} />}
+      {showPrint && <PrintView list={list} onClose={() => setShowPrint(false)} />}
+      {packEditor && (
+        <RulesPackEditor
+          system={system}
+          pack={packEditor.pack}
+          detachments={list.detachments.map((d) => d.name).filter(Boolean)}
+          onSaved={packSaved}
+          onDeleted={packDeleted}
+          onClose={() => setPackEditor(null)}
+        />
+      )}
     </section>
   )
 }

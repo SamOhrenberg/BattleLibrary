@@ -18,11 +18,15 @@ export interface DatasheetWeapon {
   stats: DatasheetStat[]
   // Weapon abilities, e.g. "Devastating Wounds".
   keywords: string[]
+  // Which models carry it, e.g. "9 Rubric Marines"; null for the whole unit.
+  carriedBy?: string | null
 }
 
 export interface DatasheetAbility {
   name: string
   text: string | null
+  // A phase name or "Any", for the reference sheet's turn checklist.
+  phase?: string | null
 }
 
 export interface Datasheet {

@@ -5,7 +5,7 @@ import { weaponColumns, type GameSystem } from '../lib/gameSystems'
 export interface SheetDraft {
   statLines: { name: string; stats: DatasheetStat[] }[]
   weapons: WeaponDraft[]
-  abilities: { name: string; text: string }[]
+  abilities: { name: string; text: string; phase: string }[]
   keywords: string
   factionKeywords: string
   enhancements: { name: string; points: string; text: string }[]
@@ -16,6 +16,7 @@ export interface WeaponDraft {
   type: string
   stats: DatasheetStat[]
   keywords: string
+  carriedBy: string
 }
 
 export function blankStats(labels: string[]): DatasheetStat[] {
@@ -44,8 +45,9 @@ export function sheetDraftFrom(sheet: Datasheet | null | undefined, enhancements
       type: w.type,
       stats: withDefaults(w.stats, weaponColumns(system, w.type)),
       keywords: w.keywords.join(', '),
+      carriedBy: w.carriedBy ?? '',
     })),
-    abilities: (sheet?.abilities ?? []).map((a) => ({ name: a.name, text: a.text ?? '' })),
+    abilities: (sheet?.abilities ?? []).map((a) => ({ name: a.name, text: a.text ?? '', phase: a.phase ?? '' })),
     keywords: (sheet?.keywords ?? []).join(', '),
     factionKeywords: (sheet?.factionKeywords ?? []).join(', '),
     enhancements: enhancements.map((e) => ({ name: e.name, points: e.points == null ? '' : String(e.points), text: e.text ?? '' })),
@@ -63,10 +65,16 @@ export function sheetFromDraft(d: SheetDraft): Datasheet | null {
       .filter((l) => l.stats.length > 0),
     weapons: d.weapons
       .filter((w) => w.name.trim())
-      .map((w) => ({ name: w.name.trim(), type: w.type, stats: filledStats(w.stats), keywords: splitKeywords(w.keywords) })),
+      .map((w) => ({
+        name: w.name.trim(),
+        type: w.type,
+        stats: filledStats(w.stats),
+        keywords: splitKeywords(w.keywords),
+        carriedBy: w.carriedBy.trim() || null,
+      })),
     abilities: d.abilities
       .filter((a) => a.name.trim() || a.text.trim())
-      .map((a) => ({ name: a.name.trim(), text: a.text.trim() || null })),
+      .map((a) => ({ name: a.name.trim(), text: a.text.trim() || null, phase: a.phase || null })),
     keywords: splitKeywords(d.keywords),
     factionKeywords: splitKeywords(d.factionKeywords),
   }

@@ -26,6 +26,7 @@ public class BattleLibraryDbContext(DbContextOptions<BattleLibraryDbContext> opt
     public DbSet<ListForce> ListForces => Set<ListForce>();
     public DbSet<ListEntry> ListEntries => Set<ListEntry>();
     public DbSet<LoadoutPreset> LoadoutPresets => Set<LoadoutPreset>();
+    public DbSet<RulesPack> RulesPacks => Set<RulesPack>();
     public DbSet<GameSystem> GameSystems => Set<GameSystem>();
 
     public DbSet<Game> Games => Set<Game>();
