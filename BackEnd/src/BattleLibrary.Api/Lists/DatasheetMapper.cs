@@ -49,7 +49,7 @@ internal static class DatasheetMapper
                 .Where(w => w.Name.Length > 0)
                 .Take(MaxWeapons)],
             Abilities = [.. (dto.Abilities ?? [])
-                .Select(a => new DatasheetAbility { Name = Clip(a.Name, MaxName) ?? string.Empty, Text = Clip(a.Text, MaxAbilityText), Phase = Clip(a.Phase, MaxPhase) })
+                .Select(a => new DatasheetAbility { Name = Clip(a.Name, MaxName) ?? string.Empty, Text = a.FromPack ? null : Clip(a.Text, MaxAbilityText), Phase = Clip(a.Phase, MaxPhase), FromPack = a.FromPack })
                 .Where(a => a.Name.Length > 0 || a.Text is not null)
                 .Take(MaxAbilities)],
             Keywords = Keywords(dto.Keywords),
@@ -64,7 +64,7 @@ internal static class DatasheetMapper
             [.. (sheet.StatLines ?? []).Select(l => new StatLineDto(l.Name, [.. l.Stats.Select(s => new StatDto(s.Label, s.Value))]))],
             [.. sheet.Weapons.Select(w => new WeaponDto(
                 w.Name, w.Type, [.. w.Stats.Select(s => new StatDto(s.Label, s.Value))], [.. w.Keywords], w.CarriedBy))],
-            [.. sheet.Abilities.Select(a => new AbilityDto(a.Name, a.Text, a.Phase))],
+            [.. sheet.Abilities.Select(a => new AbilityDto(a.Name, a.Text, a.Phase, a.FromPack))],
             [.. sheet.Keywords],
             [.. sheet.FactionKeywords]);
 

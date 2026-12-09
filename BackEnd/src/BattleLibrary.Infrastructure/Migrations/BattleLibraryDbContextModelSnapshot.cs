@@ -441,6 +441,10 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<bool>("Featured")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("GameMode")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
                     b.Property<string>("GameSystemKey")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -458,8 +462,9 @@ namespace BattleLibrary.Infrastructure.Migrations
                     b.Property<int?>("PointsLimit")
                         .HasColumnType("integer");
 
-                    b.Property<Guid?>("RulesPackId")
-                        .HasColumnType("uuid");
+                    b.PrimitiveCollection<List<Guid>>("RulesPackIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
@@ -468,8 +473,6 @@ namespace BattleLibrary.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("RulesPackId");
 
                     b.HasIndex("UserId");
 
@@ -1166,6 +1169,8 @@ namespace BattleLibrary.Infrastructure.Migrations
                                             b3.Property<int>("__synthesizedOrdinal")
                                                 .ValueGeneratedOnAdd();
 
+                                            b3.Property<bool>("FromPack");
+
                                             b3.Property<string>("Name")
                                                 .IsRequired();
 
@@ -1360,11 +1365,6 @@ namespace BattleLibrary.Infrastructure.Migrations
 
             modelBuilder.Entity("BattleLibrary.Domain.Lists.ArmyList", b =>
                 {
-                    b.HasOne("BattleLibrary.Domain.Lists.RulesPack", null)
-                        .WithMany()
-                        .HasForeignKey("RulesPackId")
-                        .OnDelete(DeleteBehavior.SetNull);
-
                     b.HasOne("BattleLibrary.Domain.Accounts.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
@@ -1491,6 +1491,8 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                                     b2.Property<int>("__synthesizedOrdinal")
                                         .ValueGeneratedOnAdd();
+
+                                    b2.Property<bool>("FromPack");
 
                                     b2.Property<string>("Name")
                                         .IsRequired();
@@ -1688,6 +1690,8 @@ namespace BattleLibrary.Infrastructure.Migrations
                                     b2.Property<int>("__synthesizedOrdinal")
                                         .ValueGeneratedOnAdd();
 
+                                    b2.Property<bool>("FromPack");
+
                                     b2.Property<string>("Name")
                                         .IsRequired();
 
@@ -1850,6 +1854,11 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.Property<int>("__synthesizedOrdinal")
                                 .ValueGeneratedOnAdd();
 
+                            b1.Property<string>("Detachment");
+
+                            b1.PrimitiveCollection<string>("GameModes")
+                                .IsRequired();
+
                             b1.Property<string>("Phase")
                                 .IsRequired();
 
@@ -1868,6 +1877,127 @@ namespace BattleLibrary.Infrastructure.Migrations
                                 .HasForeignKey("RulesPackId");
                         });
 
+                    b.OwnsMany("BattleLibrary.Domain.Lists.PackDetachment", "Detachments", b1 =>
+                        {
+                            b1.Property<Guid>("RulesPackId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.PrimitiveCollection<string>("CantCombineWith")
+                                .IsRequired();
+
+                            b1.PrimitiveCollection<string>("GameModes")
+                                .IsRequired();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<string>("Note");
+
+                            b1.Property<int?>("Points");
+
+                            b1.PrimitiveCollection<string>("Tags")
+                                .IsRequired();
+
+                            b1.HasKey("RulesPackId", "__synthesizedOrdinal");
+
+                            b1.ToTable("RulesPacks");
+
+                            b1
+                                .ToJson("Detachments")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RulesPackId");
+
+                            b1.OwnsOne("BattleLibrary.Domain.Lists.PackSource", "Source", b2 =>
+                                {
+                                    b2.Property<Guid>("PackDetachmentRulesPackId");
+
+                                    b2.Property<int>("PackDetachment__synthesizedOrdinal");
+
+                                    b2.Property<string>("Name");
+
+                                    b2.Property<DateOnly?>("Retrieved");
+
+                                    b2.Property<string>("Url");
+
+                                    b2.Property<string>("Version");
+
+                                    b2.HasKey("PackDetachmentRulesPackId", "PackDetachment__synthesizedOrdinal");
+
+                                    b2.ToTable("RulesPacks");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("PackDetachmentRulesPackId", "PackDetachment__synthesizedOrdinal");
+                                });
+
+                            b1.Navigation("Source");
+                        });
+
+                    b.OwnsMany("BattleLibrary.Domain.Lists.PackEnhancement", "Enhancements", b1 =>
+                        {
+                            b1.Property<Guid>("RulesPackId");
+
+                            b1.Property<int>("__synthesizedOrdinal")
+                                .ValueGeneratedOnAdd();
+
+                            b1.Property<string>("Bearer");
+
+                            b1.PrimitiveCollection<string>("BearerKeywords")
+                                .IsRequired();
+
+                            b1.Property<string>("Detachment");
+
+                            b1.Property<string>("Effect");
+
+                            b1.PrimitiveCollection<string>("GameModes")
+                                .IsRequired();
+
+                            b1.Property<string>("Name")
+                                .IsRequired();
+
+                            b1.Property<int?>("Points");
+
+                            b1.Property<bool>("Upgrade");
+
+                            b1.HasKey("RulesPackId", "__synthesizedOrdinal");
+
+                            b1.ToTable("RulesPacks");
+
+                            b1
+                                .ToJson("Enhancements")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RulesPackId");
+
+                            b1.OwnsOne("BattleLibrary.Domain.Lists.PackSource", "Source", b2 =>
+                                {
+                                    b2.Property<Guid>("PackEnhancementRulesPackId");
+
+                                    b2.Property<int>("PackEnhancement__synthesizedOrdinal");
+
+                                    b2.Property<string>("Name");
+
+                                    b2.Property<DateOnly?>("Retrieved");
+
+                                    b2.Property<string>("Url");
+
+                                    b2.Property<string>("Version");
+
+                                    b2.HasKey("PackEnhancementRulesPackId", "PackEnhancement__synthesizedOrdinal");
+
+                                    b2.ToTable("RulesPacks");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("PackEnhancementRulesPackId", "PackEnhancement__synthesizedOrdinal");
+                                });
+
+                            b1.Navigation("Source");
+                        });
+
                     b.OwnsMany("BattleLibrary.Domain.Lists.PackRule", "Rules", b1 =>
                         {
                             b1.Property<Guid>("RulesPackId");
@@ -1879,6 +2009,9 @@ namespace BattleLibrary.Infrastructure.Migrations
                                 .IsRequired();
 
                             b1.Property<string>("Detachment");
+
+                            b1.PrimitiveCollection<string>("GameModes")
+                                .IsRequired();
 
                             b1.Property<string>("Kind")
                                 .IsRequired();
@@ -1896,6 +2029,11 @@ namespace BattleLibrary.Infrastructure.Migrations
                             b1.Property<string>("Summary");
 
                             b1.Property<string>("Text");
+
+                            b1.Property<string>("Usage");
+
+                            b1.Property<string>("Use")
+                                .IsRequired();
 
                             b1.HasKey("RulesPackId", "__synthesizedOrdinal");
 
@@ -1928,7 +2066,31 @@ namespace BattleLibrary.Infrastructure.Migrations
                                         .HasForeignKey("PackRuleRulesPackId", "PackRule__synthesizedOrdinal");
                                 });
 
+                            b1.OwnsOne("BattleLibrary.Domain.Lists.PackSource", "Source", b2 =>
+                                {
+                                    b2.Property<Guid>("PackRuleRulesPackId");
+
+                                    b2.Property<int>("PackRule__synthesizedOrdinal");
+
+                                    b2.Property<string>("Name");
+
+                                    b2.Property<DateOnly?>("Retrieved");
+
+                                    b2.Property<string>("Url");
+
+                                    b2.Property<string>("Version");
+
+                                    b2.HasKey("PackRuleRulesPackId", "PackRule__synthesizedOrdinal");
+
+                                    b2.ToTable("RulesPacks");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("PackRuleRulesPackId", "PackRule__synthesizedOrdinal");
+                                });
+
                             b1.Navigation("Rows");
+
+                            b1.Navigation("Source");
                         });
 
                     b.OwnsMany("BattleLibrary.Domain.Lists.PackStratagem", "Stratagems", b1 =>
@@ -1944,12 +2106,22 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1.Property<string>("Effect");
 
+                            b1.PrimitiveCollection<string>("GameModes")
+                                .IsRequired();
+
+                            b1.Property<string>("Limit");
+
                             b1.Property<string>("Name")
                                 .IsRequired();
 
-                            b1.Property<string>("Phase");
+                            b1.PrimitiveCollection<string>("Phases")
+                                .IsRequired();
+
+                            b1.Property<string>("Restrictions");
 
                             b1.Property<string>("Target");
+
+                            b1.Property<string>("Turn");
 
                             b1.Property<string>("Type");
 
@@ -1965,11 +2137,65 @@ namespace BattleLibrary.Infrastructure.Migrations
 
                             b1.WithOwner()
                                 .HasForeignKey("RulesPackId");
+
+                            b1.OwnsOne("BattleLibrary.Domain.Lists.PackSource", "Source", b2 =>
+                                {
+                                    b2.Property<Guid>("PackStratagemRulesPackId");
+
+                                    b2.Property<int>("PackStratagem__synthesizedOrdinal");
+
+                                    b2.Property<string>("Name");
+
+                                    b2.Property<DateOnly?>("Retrieved");
+
+                                    b2.Property<string>("Url");
+
+                                    b2.Property<string>("Version");
+
+                                    b2.HasKey("PackStratagemRulesPackId", "PackStratagem__synthesizedOrdinal");
+
+                                    b2.ToTable("RulesPacks");
+
+                                    b2.WithOwner()
+                                        .HasForeignKey("PackStratagemRulesPackId", "PackStratagem__synthesizedOrdinal");
+                                });
+
+                            b1.Navigation("Source");
+                        });
+
+                    b.OwnsOne("BattleLibrary.Domain.Lists.PackSource", "Source", b1 =>
+                        {
+                            b1.Property<Guid>("RulesPackId");
+
+                            b1.Property<string>("Name");
+
+                            b1.Property<DateOnly?>("Retrieved");
+
+                            b1.Property<string>("Url");
+
+                            b1.Property<string>("Version");
+
+                            b1.HasKey("RulesPackId");
+
+                            b1.ToTable("RulesPacks");
+
+                            b1
+                                .ToJson("Source")
+                                .HasColumnType("jsonb");
+
+                            b1.WithOwner()
+                                .HasForeignKey("RulesPackId");
                         });
 
                     b.Navigation("Checklist");
 
+                    b.Navigation("Detachments");
+
+                    b.Navigation("Enhancements");
+
                     b.Navigation("Rules");
+
+                    b.Navigation("Source");
 
                     b.Navigation("Stratagems");
                 });

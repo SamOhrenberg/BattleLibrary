@@ -335,6 +335,8 @@ public static class GameSessionEndpoints
             var units = new List<GameUnit>();
             var unitOf = new Dictionary<Guid, GameUnit>();
             var entries = list.Entries.OrderBy(e => e.SortOrder).ThenBy(e => e.CreatedAt).Take(MaxUnits).ToList();
+            // Text that lives in the list's rules packs is copied in, so later pack edits leave the game alone.
+            var packs = await ListEndpoints.PacksOf(db, list, ct);
             foreach (var e in entries)
             {
                 var models = Math.Max(1, e.ModelCount ?? 1);
@@ -346,11 +348,11 @@ public static class GameSessionEndpoints
                     CurrentModels = models,
                     IsWarlord = e.IsWarlord,
                     EnhancementName = e.Enhancements.Count == 0 ? null : string.Join(", ", e.Enhancements.Select(x => x.Name)),
-                    Enhancements = [.. e.Enhancements.Select(x => x.Copy())],
+                    Enhancements = [.. e.Enhancements.Select(x => PackCheck.WithPackText(x, packs))],
                     Points = e.Cost,
                     Wargear = [.. (e.Wargear ?? string.Empty)
                         .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)],
-                    Datasheet = e.Datasheet?.Copy(),
+                    Datasheet = PackCheck.WithPackText(e.Datasheet, packs),
                     Wounds = models == 1 ? WoundsStat(e.Datasheet) : null,
                     WoundsLeft = models == 1 ? WoundsStat(e.Datasheet) : null,
                 };

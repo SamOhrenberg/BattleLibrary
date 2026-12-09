@@ -13,7 +13,7 @@ import {
   removeForce,
   renameForce,
   reorderEntries,
-  setListRulesPack,
+  setListRulesPacks,
   setWarlord,
   updateEntry,
   updateList,
@@ -22,7 +22,7 @@ import {
   type ListEntry,
 } from '../lib/lists'
 import { createPreset, deletePreset, getPresets, type UnitPreset } from '../lib/presets'
-import { getRulesPacks, type RulesPack } from '../lib/rulesPacks'
+import { checkRulesPacks, forDetachments, forMode, getRulesPacks, mergePacks, type PackWarning, type RulesPack } from '../lib/rulesPacks'
 import { useTour } from '../onboarding/TourContext'
 import { useToast } from '../ui/Toast'
 import { OverflowMenu } from '../ui/OverflowMenu'
@@ -54,6 +54,7 @@ interface Details {
   detachments: DetachmentDraft[]
   pointsLimit: string
   notes: string
+  gameMode: string
 }
 
 const blankDetachment: DetachmentDraft = { name: '', points: '', rules: '' }
@@ -68,6 +69,7 @@ const detailsOf = (l: ArmyList): Details => ({
     : [blankDetachment],
   pointsLimit: l.pointsLimit?.toString() ?? '',
   notes: l.notes ?? '',
+  gameMode: l.gameMode ?? '',
 })
 
 const toNumber = (s: string) => {
@@ -128,6 +130,24 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
       .catch(() => setPacks([]))
   }, [list.gameSystemKey])
 
+  // The server's comparison of the list with its packs, refreshed after each change.
+  const [packWarnings, setPackWarnings] = useState<PackWarning[]>([])
+  const packStamp = `${list.updatedAt}|${list.rulesPackIds.join(',')}|${packs.map((p) => p.updatedAt).join(',')}`
+  useEffect(() => {
+    if (list.rulesPackIds.length === 0) {
+      setPackWarnings([])
+      return
+    }
+    let live = true
+    checkRulesPacks(list.id)
+      .then((c) => live && setPackWarnings(c.warnings.filter((w) => w.kind !== 'pack-only')))
+      .catch(() => live && setPackWarnings([]))
+    return () => {
+      live = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packStamp])
+
   const tree = useMemo(() => entryTree(list), [list])
   const over = list.pointsLimit != null && list.total > list.pointsLimit
   const multiSection = list.forces.length > 1
@@ -159,6 +179,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
         detachments: next.detachments.map((d) => ({ name: d.name, points: toNumber(d.points), rules: d.rules || null })),
         pointsLimit: toNumber(next.pointsLimit),
         notes: next.notes,
+        gameMode: next.gameMode,
       }),
     )
     if (saved && saved.name !== next.name) {
@@ -479,21 +500,45 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     )
   }
 
-  const currentPack = packs.find((p) => p.id === list.rulesPackId)
+  const chosenPacks = list.rulesPackIds.map((id) => packs.find((p) => p.id === id)).filter((p): p is RulesPack => !!p)
+  const otherPacks = packs.filter((p) => !list.rulesPackIds.includes(p.id))
+  const packSet = mergePacks(chosenPacks)
+  const listDetachmentNames = list.detachments.map((d) => d.name)
+  const buildingRules = packSet.rules.filter(
+    (r) => r.use === 'building' && forDetachments(r, listDetachmentNames) && forMode(r, list.gameMode),
+  )
+  const packModes = [
+    ...new Set(
+      chosenPacks.flatMap((p) => [
+        ...p.rules.flatMap((r) => r.gameModes ?? []),
+        ...p.stratagems.flatMap((s) => s.gameModes ?? []),
+        ...p.enhancements.flatMap((e) => e.gameModes),
+        ...p.detachments.flatMap((d) => d.gameModes),
+      ]),
+    ),
+  ]
 
-  const pickPack = (id: string | null) => run(() => setListRulesPack(list.id, id))
+  const setPackIds = (ids: string[]) => run(() => setListRulesPacks(list.id, ids))
+  const movePack = (i: number) => {
+    const ids = [...list.rulesPackIds]
+    ;[ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]
+    void setPackIds(ids)
+  }
 
   function packSaved(pack: RulesPack) {
     const isNew = !packs.some((p) => p.id === pack.id)
     setPacks((all) => [...all.filter((p) => p.id !== pack.id), pack].sort((a, b) => a.name.localeCompare(b.name)))
     setPackEditor(null)
-    if (isNew) void pickPack(pack.id)
+    if (isNew && list.rulesPackIds.length < 5) void setPackIds([...list.rulesPackIds, pack.id])
   }
 
   function packDeleted(id: string) {
     setPacks((all) => all.filter((p) => p.id !== id))
     setPackEditor(null)
-    if (list.rulesPackId === id) setList((l) => ({ ...l, rulesPackId: null }))
+    setList((l) => {
+      const ids = l.rulesPackIds.filter((x) => x !== id)
+      return { ...l, rulesPackIds: ids, rulesPackId: ids[0] ?? null }
+    })
   }
 
   const subtitle = [system.name, list.factionName, detachmentNames(list)].filter(Boolean).join(' · ')
@@ -655,32 +700,76 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
             )}
           </div>
           <div className="setup-field">
-            <span>Rules pack</span>
-            <div className="pack-field-row">
-              <select
-                value={list.rulesPackId ?? ''}
-                aria-label="Rules pack"
-                disabled={busy}
-                onChange={(e) => void pickPack(e.target.value || null)}
-              >
-                <option value="">None</option>
-                {packs.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-              {currentPack && (
-                <button type="button" className="btn" onClick={() => setPackEditor({ pack: currentPack })}>
+            <span>{chosenPacks.length > 1 ? 'Rules packs' : 'Rules pack'}</span>
+            {chosenPacks.map((p, i) => (
+              <div className="pack-chip" key={p.id}>
+                <span className="pack-chip-name">{p.name}</span>
+                {i > 0 && (
+                  <button type="button" className="icon-btn" aria-label={`Move ${p.name} up`} disabled={busy} onClick={() => movePack(i)}>
+                    ↑
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => setPackEditor({ pack: p })}>
                   Edit
                 </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Stop using ${p.name}`}
+                  disabled={busy}
+                  onClick={() => void setPackIds(list.rulesPackIds.filter((id) => id !== p.id))}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+            <div className="pack-field-row">
+              {list.rulesPackIds.length < 5 && otherPacks.length > 0 && (
+                <select
+                  value=""
+                  aria-label="Add a rules pack"
+                  disabled={busy}
+                  onChange={(e) => e.target.value && void setPackIds([...list.rulesPackIds, e.target.value])}
+                >
+                  <option value="">{chosenPacks.length > 0 ? 'Add another pack' : 'Pick a pack'}</option>
+                  {otherPacks.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
               )}
               <button type="button" className="btn" onClick={() => setPackEditor({})}>
                 New
               </button>
             </div>
-            <p className="pack-hint">Army rules, stratagems and turn reminders for the printed reference sheet.</p>
+            <p className="pack-hint">
+              Army rules, stratagems and turn reminders for the printed reference sheet.
+              {chosenPacks.length > 1 && ' When two packs have the same item, the higher one prints.'}
+            </p>
+            {packWarnings.map((w, i) => (
+              <p className="pack-hint pack-miss" key={i}>
+                {w.message}
+              </p>
+            ))}
           </div>
+          <label className="setup-field">
+            <span>Game mode</span>
+            <input
+              value={details.gameMode}
+              maxLength={40}
+              list="game-modes"
+              placeholder="Standard"
+              onChange={(e) => setDetails((d) => ({ ...d, gameMode: e.target.value }))}
+              onBlur={() => void saveDetails()}
+            />
+            <datalist id="game-modes">
+              {packModes.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            <p className="pack-hint">Pack items tagged with game modes print only for lists in one of them.</p>
+          </label>
           <label className="setup-field">
             <span>Notes</span>
             <textarea
@@ -692,6 +781,51 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
             />
           </label>
         </div>
+      )}
+
+      {buildingRules.length > 0 && (
+        <details className="panel build-rules">
+          <summary>
+            Army building <span className="li-points">{buildingRules.length}</span>
+          </summary>
+          {buildingRules.map((r, i) => (
+            <div className="build-rule" key={i}>
+              <h4>{r.name}</h4>
+              {r.summary && <p className="pack-hint">{r.summary}</p>}
+              {r.text && <p>{r.text}</p>}
+              {r.steps.length > 0 && (
+                <ol>
+                  {r.steps.map((step, j) => (
+                    <li key={j}>{step}</li>
+                  ))}
+                </ol>
+              )}
+              {r.rows.length > 0 && (
+                <table>
+                  {r.columns.length > 0 && (
+                    <thead>
+                      <tr>
+                        {r.columns.map((c, j) => (
+                          <th key={j}>{c}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                  )}
+                  <tbody>
+                    {r.rows.map((row, j) => (
+                      <tr key={j}>
+                        {row.map((c, k) => (
+                          <td key={k}>{c}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {r.note && <p className="pack-hint">{r.note}</p>}
+            </div>
+          ))}
+        </details>
       )}
 
       <div className="panel panel-list">

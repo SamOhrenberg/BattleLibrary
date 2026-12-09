@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using BattleLibrary.Api.Games;
+using BattleLibrary.Api.Lists;
 using Xunit;
 
 namespace BattleLibrary.Tests.Api;
@@ -198,6 +199,28 @@ public class GameSessionEndpointTests(ApiFactory api)
         var off = await Update(new UpdateUnitRequest(null, 1, null, Wounds: 0));
         Assert.Equal<int?>(null, off.Wounds);
         Assert.False(off.Destroyed);
+    }
+
+    [Fact]
+    public async Task Choosing_a_list_copies_pack_text_into_its_units()
+    {
+        var client = await api.NewUserAsync();
+        var pack = await client.PostAsJsonAsync("/api/rules-packs", new RulesPackRequest("wh40k", "Pack",
+                Rules: [new("Cabal of Sorcerers", Text: "Re-roll one Psychic test.", Steps: ["Pick a unit"])],
+                Enhancements: [new("Lord of Forbidden Lore", 20, Effect: "Knows two rituals.")]))
+            .ReadAsync<RulesPackDto>(HttpStatusCode.Created);
+        var list = await client.CreateListAsync(system: "wh40k");
+        await client.AddEntryAsync(list.Id, new EntryFieldsRequest("Exalted Sorcerer",
+            Enhancements: [new("Lord of Forbidden Lore", 20)],
+            Datasheet: new DatasheetDto(Abilities: [new("Cabal of Sorcerers", FromPack: true)])));
+        await client.PutAsJsonAsync($"/api/lists/{list.Id}/rules-packs", new SetRulesPacksRequest([pack.Id])).AssertStatusAsync(HttpStatusCode.OK);
+        var session = await NewGameAsync(client);
+
+        var chosen = await client.PostAsJsonAsync($"/api/game-sessions/{session.Id}/list", new SetListRequest(list.Id)).ReadAsync<SessionDto>();
+
+        var unit = chosen.Participants.Single(p => p.IsMe).Units.Single();
+        Assert.Equal("Re-roll one Psychic test.\n1. Pick a unit", Assert.Single(unit.Datasheet!.Abilities!).Text);
+        Assert.Equal("Knows two rituals.", Assert.Single(unit.Enhancements).Text);
     }
 
     [Fact]

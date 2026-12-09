@@ -1,6 +1,6 @@
 import type { GameSystem } from '../lib/gameSystems'
 import type { ArmyList } from '../lib/lists'
-import { ANY_PHASE, forDetachments, type RulesPack } from '../lib/rulesPacks'
+import { ANY_PHASE, forDetachments, forMode, packKey, stratagemPhases, type PackSet } from '../lib/rulesPacks'
 import { splitLead } from './units'
 
 // One checklist line: a bold part, then the rest.
@@ -22,18 +22,27 @@ export interface LookupRow {
 
 export const listDetachments = (list: ArmyList) => list.detachments.map((d) => d.name).filter(Boolean)
 
-// The pack's rules and stratagems that apply to this list's detachments.
-export function packFor(list: ArmyList, pack: RulesPack | null) {
+// The packs' items that print for this list: its detachments and game mode. Building rules never print.
+export function packFor(list: ArmyList, set: PackSet | null) {
   const names = listDetachments(list)
+  const shows = (x: { detachment?: string | null; gameModes?: string[] }) => forDetachments(x, names) && forMode(x, list.gameMode)
   return {
-    rules: (pack?.rules ?? []).filter((r) => forDetachments(r, names)),
-    stratagems: (pack?.stratagems ?? []).filter((s) => forDetachments(s, names)),
+    rules: (set?.rules ?? []).filter((r) => r.use !== 'building' && shows(r)),
+    stratagems: (set?.stratagems ?? []).filter(shows),
+    enhancements: (set?.enhancements ?? []).filter(shows),
+    checklist: (set?.checklist ?? []).filter(shows),
   }
+}
+
+// The pack enhancement a unit's enhancement links to by name, preferring one for the list's detachments.
+export function packEnhancement(list: ArmyList, set: PackSet | null, name: string) {
+  const matches = (set?.enhancements ?? []).filter((e) => packKey(e.name) === packKey(name))
+  return matches.find((e) => forDetachments(e, listDetachments(list))) ?? matches[0] ?? null
 }
 
 // What the army can do, by phase: the pack's own lines, then tagged rules,
 // unit abilities and stratagems. Phases follow the system's order, Any last.
-export function turnChecklist(list: ArmyList, system: GameSystem, pack: RulesPack | null): CheckPhase[] {
+export function turnChecklist(list: ArmyList, system: GameSystem, set: PackSet | null): CheckPhase[] {
   const order = [...system.phases, ANY_PHASE]
   const phases = new Map<string, CheckItem[]>()
   const add = (tag: string | null | undefined, item: CheckItem) => {
@@ -43,11 +52,11 @@ export function turnChecklist(list: ArmyList, system: GameSystem, pack: RulesPac
     phases.set(phase, [...(phases.get(phase) ?? []), item])
   }
 
-  for (const line of pack?.checklist ?? []) {
+  const { rules, stratagems, checklist } = packFor(list, set)
+  for (const line of checklist) {
     const [lead, rest] = splitLead(line.text)
     add(line.phase, lead ? { bold: `${lead}:`, rest } : { bold: '', rest })
   }
-  const { rules, stratagems } = packFor(list, pack)
   for (const r of rules) add(r.phase, { bold: r.name || r.kind || 'Rule', rest: '' })
 
   // An ability several units share is listed once, naming them all.
@@ -66,7 +75,9 @@ export function turnChecklist(list: ArmyList, system: GameSystem, pack: RulesPac
   }
   for (const a of abilities.values()) add(a.phase, { bold: a.name, rest: `(${a.units.join(', ')})` })
 
-  for (const s of stratagems) add(s.phase, { bold: s.name || 'Stratagem', rest: s.cp ? `${s.cp}CP` : '' })
+  for (const s of stratagems) {
+    for (const phase of stratagemPhases(s)) add(phase, { bold: s.name || 'Stratagem', rest: s.cp ? `${s.cp}CP` : '' })
+  }
 
   const known = order.filter((p) => phases.has(p))
   const other = [...phases.keys()].filter((p) => !order.includes(p))

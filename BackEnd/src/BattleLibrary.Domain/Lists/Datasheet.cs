@@ -74,7 +74,10 @@ public class DatasheetAbility
     // A phase name or "Any", for the turn checklist; blank leaves it off.
     public string? Phase { get; set; }
 
-    public DatasheetAbility Copy() => new() { Name = Name, Text = Text, Phase = Phase };
+    // The text is the rules pack rule with this name, not a copy.
+    public bool FromPack { get; set; }
+
+    public DatasheetAbility Copy() => new() { Name = Name, Text = Text, Phase = Phase, FromPack = FromPack };
 }
 
 // An upgrade taken by a unit; its points add to the unit's cost. Text is the

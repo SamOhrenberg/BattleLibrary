@@ -46,19 +46,21 @@ export function PrintView({ list, onClose }: { list: ArmyList; onClose: () => vo
   const paper = PAPERS[prefs.paper]
   const pagesRef = useRef<HTMLDivElement>(null)
   const [zoom, setZoom] = useState(1)
-  const [loadedPack, setLoadedPack] = useState<RulesPack | null>(null)
-  const pack = loadedPack && loadedPack.id === list.rulesPackId ? loadedPack : null
+  // The list's packs in its order; a pack that fails to load is left out.
+  const packKeyIds = list.rulesPackIds.join(',')
+  const [loaded, setLoaded] = useState<{ ids: string; packs: RulesPack[] }>({ ids: '', packs: [] })
+  const packs = loaded.ids === packKeyIds ? loaded.packs : []
 
   useEffect(() => {
-    if (!list.rulesPackId) return
+    if (!packKeyIds) return
     let live = true
-    getRulesPack(list.rulesPackId)
-      .then((p) => live && setLoadedPack(p))
-      .catch(() => live && setLoadedPack(null))
+    Promise.all(packKeyIds.split(',').map((id) => getRulesPack(id).catch(() => null))).then(
+      (all) => live && setLoaded({ ids: packKeyIds, packs: all.filter((p): p is RulesPack => p !== null) }),
+    )
     return () => {
       live = false
     }
-  }, [list.rulesPackId])
+  }, [packKeyIds])
 
   useEffect(() => {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
@@ -91,9 +93,13 @@ export function PrintView({ list, onClose }: { list: ArmyList; onClose: () => vo
   const sheets = useMemo(
     () =>
       SHEETS.filter((s) => prefs.sheets.includes(s.id)).map((s) =>
-        s.id === 'list' ? listSheet(list, system) : s.id === 'datasheets' ? datasheetSheet(list, system) : referenceSheet(list, system, pack),
+        s.id === 'list'
+          ? listSheet(list, system)
+          : s.id === 'datasheets'
+            ? datasheetSheet(list, system, packs)
+            : referenceSheet(list, system, packs),
       ),
-    [list, system, pack, prefs.sheets],
+    [list, system, packs, prefs.sheets],
   )
 
   const toggle = (id: SheetId) =>
@@ -147,7 +153,7 @@ export function PrintView({ list, onClose }: { list: ArmyList; onClose: () => vo
         </div>
       </div>
 
-      {prefs.sheets.includes('reference') && !list.rulesPackId && (
+      {prefs.sheets.includes('reference') && list.rulesPackIds.length === 0 && (
         <p className="pv-note">No rules pack yet, so the reference sheet has no army rules or stratagems. Pick or make one under the list's Details.</p>
       )}
 

@@ -27,6 +27,8 @@ export interface DatasheetAbility {
   text: string | null
   // A phase name or "Any", for the reference sheet's turn checklist.
   phase?: string | null
+  // The text is the rules pack rule with this name; text is then null.
+  fromPack?: boolean
 }
 
 export interface Datasheet {

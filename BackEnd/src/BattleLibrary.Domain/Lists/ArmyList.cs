@@ -20,8 +20,12 @@ public class ArmyList : Entity
     public int? PointsLimit { get; set; }
     public string? Notes { get; set; }
 
-    // The owner's rules pack for the reference sheet, if any.
-    public Guid? RulesPackId { get; set; }
+    // The owner's rules packs for the reference sheet, in priority order.
+    public List<Guid> RulesPackIds { get; set; } = [];
+
+    // Free text, e.g. "Boarding Actions"; blank is standard play. Pack items
+    // tagged with game modes print only for lists in one of them.
+    public string? GameMode { get; set; }
 
     // Highlighted on the owner's public profile.
     public bool Featured { get; set; }

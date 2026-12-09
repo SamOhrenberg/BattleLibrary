@@ -73,8 +73,12 @@ export interface ArmyList {
   forces: ListForce[]
   updatedAt: string
   entries: ListEntry[]
-  // The owner's rules pack for the reference sheet.
+  // The first of rulesPackIds.
   rulesPackId: string | null
+  // The owner's rules packs for the reference sheet, first wins.
+  rulesPackIds: string[]
+  // e.g. "Boarding Actions"; null for standard play.
+  gameMode: string | null
 }
 
 export interface ListFields {
@@ -84,6 +88,7 @@ export interface ListFields {
   detachments?: Detachment[]
   pointsLimit?: number | null
   notes?: string | null
+  gameMode?: string | null
 }
 
 export interface EntryFields {
@@ -136,8 +141,8 @@ export function duplicateList(id: string): Promise<ArmyList> {
   return send<ArmyList>(`/api/lists/${id}/duplicate`, 'POST')
 }
 
-export function setListRulesPack(id: string, rulesPackId: string | null): Promise<ArmyList> {
-  return send<ArmyList>(`/api/lists/${id}/rules-pack`, 'PUT', { rulesPackId })
+export function setListRulesPacks(id: string, rulesPackIds: string[]): Promise<ArmyList> {
+  return send<ArmyList>(`/api/lists/${id}/rules-packs`, 'PUT', { rulesPackIds })
 }
 
 export function setListFeatured(id: string, featured: boolean): Promise<ArmyList> {

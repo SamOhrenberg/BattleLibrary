@@ -83,7 +83,7 @@ export function listSheet(list: ArmyList, system: GameSystem): SheetContent {
       {(rules.length > 0 || list.notes) && (
         <div>
           <h2>Rules</h2>
-          <dl>
+          <dl className="ls-stack">
             {rules.map((d, i) => (
               <Def term={`${system.detachmentLabel} rule`} key={i}>
                 {rules.length > 1 && <b>{d.name}: </b>}

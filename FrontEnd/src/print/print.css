@@ -7,6 +7,9 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  /* iOS enlarges small text on its own, which breaks the scaled page previews. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 .pv-bar {
@@ -89,7 +92,8 @@
   font-size: 0.82rem;
 }
 
-.ps-zoom { align-self: flex-start; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); }
+.ps-zoom { flex: none; align-self: flex-start; overflow: hidden; box-shadow: 0 1px 6px rgba(0, 0, 0, 0.35); }
+.ps-zoom > .ps-page { transform-origin: 0 0; }
 
 .ps-measure {
   position: absolute;
@@ -167,6 +171,8 @@
 .ls-army dl > div:last-child { border-bottom: none; }
 .ls-army dt { padding-top: 0.1em; font-size: 0.8em; font-weight: bold; letter-spacing: 0.04em; text-transform: uppercase; }
 .ls-army dd { margin: 0; }
+.ls-army .ls-stack > div { display: block; }
+.ls-army .ls-stack dt { padding: 0 0 0.15em; }
 .ls-line { display: block; }
 .ls-bullet { padding-left: 0.75em; text-indent: -0.75em; }
 .ls-bullet::before { content: ''; display: inline-block; width: 0.35em; height: 0.35em; margin-right: 0.4em; background: #000; vertical-align: 0.2em; }
@@ -213,7 +219,7 @@
 .pd-st th, .pd-st td { padding: 0.05em 0.25em; text-align: center; font-variant-numeric: tabular-nums; }
 .pd-st th { border-bottom: 0.5pt solid #000; font-size: 0.87em; letter-spacing: 0.03em; }
 .pd-st td { font-size: 1.16em; font-weight: bold; }
-.pd-st td.pd-pn { width: 1%; padding-left: 0.65em; text-align: left; font-size: 0.95em; white-space: nowrap; }
+.pd-st td.pd-pn { width: 34%; padding-left: 0.65em; text-align: left; font-size: 0.95em; line-height: 1.15; }
 .pd-wp { border-bottom: 0.75pt solid #000; }
 .pd-wp th { padding: 0.15em; border-bottom: 0.5pt solid #000; font-size: 0.84em; text-align: center; }
 .pd-wp td { padding: 0.15em; border-bottom: 0.3pt solid #000; text-align: center; vertical-align: top; font-variant-numeric: tabular-nums; }
@@ -283,10 +289,16 @@
   .print-view { position: static; overflow: visible; background: #fff; }
   .pv-bar,
   .pv-controls,
+  .pv-note,
   .ps-sheet-label,
   .ps-warn,
   .ps-measure { display: none !important; }
   .pv-pages, .ps-sheet { display: block; padding: 0; gap: 0; }
-  .ps-zoom { zoom: 1 !important; box-shadow: none; break-after: page; }
+  .ps-zoom { width: auto !important; height: auto !important; overflow: visible; box-shadow: none; break-after: page; }
+  .ps-zoom > .ps-page { transform: none !important; }
   .ps-sheet:last-child .ps-zoom:last-child { break-after: auto; }
 }
+
+/* Where the packs came from, at the end of the reference sheet. */
+.pr-src { margin-top: 0.4em; font-size: 0.83em; font-style: italic; }
+.pr-src p { margin: 0; }

@@ -17,7 +17,9 @@ namespace BattleLibrary.Tests.Api;
 [Collection(ApiCollection.Name)]
 public class McpEditToolTests(ApiFactory api)
 {
-    private static readonly string[] EditTools = ["create_army_list", "update_army_list", "set_detachment", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset", "create_rules_pack", "update_rules_pack", "set_pack_rule", "set_stratagem", "use_rules_pack"];
+    private static readonly string[] EditTools = ["create_army_list", "update_army_list", "set_detachment", "add_unit", "update_unit", "set_stat_line", "set_warlord", "attach_unit", "embark_unit", "save_preset", "create_rules_pack", "update_rules_pack", "set_pack_rule", "set_stratagem", "use_rules_pack", "set_pack_rules", "set_stratagems", "remove_pack_rule", "remove_stratagem", "remove_checklist_line", "delete_rules_pack", "set_pack_enhancement", "set_pack_enhancements", "remove_pack_enhancement", "set_pack_detachment", "remove_pack_detachment"];
+
+    private static readonly string[] DeletingTools = ["delete_rules_pack", "remove_checklist_line", "remove_pack_detachment", "remove_pack_enhancement", "remove_pack_rule", "remove_stratagem"];
 
     [Fact]
     public async Task A_read_only_connection_sees_no_edit_tools_and_cannot_call_them()
@@ -36,7 +38,7 @@ public class McpEditToolTests(ApiFactory api)
     }
 
     [Fact]
-    public async Task An_edit_connection_adds_tools_but_none_that_delete()
+    public async Task An_edit_connection_adds_tools_and_only_rules_pack_tools_delete()
     {
         var user = await api.NewUserAsync();
         var mcp = await ConnectAsync(user, allowWrite: true);
@@ -44,8 +46,9 @@ public class McpEditToolTests(ApiFactory api)
         var tools = await mcp.ToolNamesAsync();
 
         Assert.All(EditTools, t => Assert.Contains(t, tools));
-        Assert.Equal(29, tools.Count);
-        Assert.DoesNotContain(tools, t => t.Contains("delete") || t.Contains("remove"));
+        Assert.Contains("check_rules_pack", tools);
+        Assert.Equal(41, tools.Count);
+        Assert.Equal(DeletingTools, tools.Where(t => t.Contains("delete") || t.Contains("remove")).Order());
     }
 
     [Fact]
@@ -586,6 +589,159 @@ public class McpEditToolTests(ApiFactory api)
 
     private static string Base64Url(byte[] bytes) =>
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    [Fact]
+    public async Task Set_stratagem_on_a_full_pack_is_an_error_not_a_silent_drop()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var pack = await user.PostAsJsonAsync("/api/rules-packs", new RulesPackRequest("wh40k", "Thousand Sons",
+            Stratagems: [.. Enumerable.Range(1, ListEndpoints.MaxStratagems).Select(i => new StratagemDto($"S{i}", Detachment: "Grand Coven"))]))
+            .ReadAsync<RulesPackDto>(HttpStatusCode.Created);
+
+        var full = await mcp.CallAsync("set_stratagem", new { packId = pack.Id, name = "One too many" });
+        var replaced = await mcp.CallOkAsync("set_stratagem", new { packId = pack.Id, name = "s1", detachment = "grand coven", cp = "2" });
+
+        Assert.True(full.IsError);
+        Assert.Contains($"holds at most {ListEndpoints.MaxStratagems} stratagems", full.Text);
+        Assert.Equal("replaced", replaced.GetProperty("result").GetString());
+        var stored = await user.GetAsync($"/api/rules-packs/{pack.Id}").ReadAsync<RulesPackDto>();
+        Assert.Equal(ListEndpoints.MaxStratagems, stored.Stratagems.Count);
+        Assert.DoesNotContain(stored.Stratagems, s => s.Name == "One too many");
+        Assert.Equal("2", stored.Stratagems[0].Cp);
+    }
+
+    [Fact]
+    public async Task Pack_writes_answer_with_the_item_and_counts_not_the_whole_pack()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var packId = (await mcp.CallOkAsync("create_rules_pack", new { gameSystemKey = "wh40k", name = "Thousand Sons" })).GetProperty("id").GetGuid();
+        await mcp.CallOkAsync("set_pack_rule", new { packId, name = "Cabal of Sorcerers", kind = "Army rule", text = new string('x', 2000) });
+
+        var added = await mcp.CallOkAsync("set_stratagem", new { packId, name = "Arcane Focus", cp = "1", detachment = "Grand Coven" });
+
+        Assert.Equal("added", added.GetProperty("result").GetString());
+        Assert.Equal("Arcane Focus", added.GetProperty("stratagem").GetProperty("name").GetString());
+        var summary = added.GetProperty("pack");
+        Assert.Equal((1, 1), (summary.GetProperty("rules").GetInt32(), summary.GetProperty("stratagems").GetInt32()));
+        Assert.Equal(1, summary.GetProperty("forEveryList").GetProperty("rules").GetInt32());
+        Assert.Equal(ListEndpoints.MaxStratagems, summary.GetProperty("limits").GetProperty("stratagems").GetInt32());
+        var detachment = Assert.Single(summary.GetProperty("detachments").EnumerateArray());
+        Assert.Equal(("Grand Coven", 1), (detachment.GetProperty("name").GetString(), detachment.GetProperty("stratagems").GetInt32()));
+        Assert.True(summary.TryGetProperty("updatedAt", out _));
+        Assert.DoesNotContain(new string('x', 2000), added.GetRawText());
+    }
+
+    [Fact]
+    public async Task Batch_tools_save_what_fits_and_report_each_item()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var packId = (await mcp.CallOkAsync("create_rules_pack", new { gameSystemKey = "wh40k", name = "Pack" })).GetProperty("id").GetGuid();
+        await mcp.CallOkAsync("set_stratagem", new { packId, name = "Arcane Focus", detachment = "Grand Coven" });
+
+        var batch = await mcp.CallOkAsync("set_stratagems", new
+        {
+            packId,
+            stratagems = new object[]
+            {
+                new { name = "Destined by Fate", cp = "1", detachment = "Grand Coven" },
+                new { name = "ARCANE FOCUS", cp = "2", detachment = " grand coven" },
+                new { name = " ", effect = "No name" },
+                new { name = "Too long", effect = new string('x', 3001) },
+            },
+        });
+        var rules = await mcp.CallOkAsync("set_pack_rules", new { packId, rules = new object[] { new { name = "Kindred Sorcery", detachment = "Grand Coven" } } });
+
+        Assert.Equal((2, 2), (batch.GetProperty("saved").GetInt32(), batch.GetProperty("failed").GetInt32()));
+        var results = batch.GetProperty("results").EnumerateArray().Select(r => r.GetProperty("result").GetString()).ToList();
+        Assert.Equal(["added", "replaced", "failed", "failed"], results);
+        Assert.Contains("the limit is 3,000", batch.GetProperty("results")[3].GetProperty("error").GetString());
+        Assert.Equal("added", rules.GetProperty("results")[0].GetProperty("result").GetString());
+        var stored = await user.GetAsync($"/api/rules-packs/{packId}").ReadAsync<RulesPackDto>();
+        Assert.Equal(["ARCANE FOCUS", "Destined by Fate"], stored.Stratagems.Select(s => s.Name));
+        Assert.Equal("Kindred Sorcery", Assert.Single(stored.Rules).Name);
+    }
+
+    [Fact]
+    public async Task Remove_tools_take_out_one_item_matched_like_the_upserts()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var pack = await user.PostAsJsonAsync("/api/rules-packs", new RulesPackRequest("wh40k", "Pack",
+            Rules: [new("Kindred Sorcery", Detachment: "Grand Coven"), new("Kindred Sorcery", Detachment: "Hexwarp Thrallband"), new("Cabal of Sorcerers")],
+            Stratagems: [new("Arcane Focus", Detachment: "Grand Coven"), new("Arcane Focus")],
+            Checklist: [new("Command", "Pick Kindred Sorcery"), new("Shooting", "pick kindred  sorcery"), new("Fight", "Other")]))
+            .ReadAsync<RulesPackDto>(HttpStatusCode.Created);
+
+        var rule = await mcp.CallOkAsync("remove_pack_rule", new { packId = pack.Id, name = "kindred sorcery", detachment = "GRAND COVEN" });
+        var stratagem = await mcp.CallOkAsync("remove_stratagem", new { packId = pack.Id, name = "Arcane Focus" });
+        var lines = await mcp.CallOkAsync("remove_checklist_line", new { packId = pack.Id, text = "Pick Kindred Sorcery", phase = "command" });
+        var missing = await mcp.CallAsync("remove_pack_rule", new { packId = pack.Id, name = "Kindred Sorcery", detachment = "Rubricae Phalanx" });
+        var noLine = await mcp.CallAsync("remove_checklist_line", new { packId = pack.Id, text = "Nope" });
+
+        Assert.Equal("Grand Coven", rule.GetProperty("removed").GetProperty("detachment").GetString());
+        Assert.Equal(2, rule.GetProperty("pack").GetProperty("rules").GetInt32());
+        Assert.False(stratagem.GetProperty("removed").TryGetProperty("detachment", out _));
+        Assert.Equal(1, lines.GetProperty("removed").GetArrayLength());
+        Assert.True(missing.IsError);
+        Assert.Contains("Hexwarp Thrallband", missing.Text);
+        Assert.True(noLine.IsError);
+        var stored = await user.GetAsync($"/api/rules-packs/{pack.Id}").ReadAsync<RulesPackDto>();
+        Assert.Equal([("Kindred Sorcery", "Hexwarp Thrallband"), ("Cabal of Sorcerers", null)], stored.Rules.Select(r => (r.Name, r.Detachment)));
+        Assert.Equal("Grand Coven", Assert.Single(stored.Stratagems).Detachment);
+        Assert.Equal(["Shooting", "Fight"], stored.Checklist.Select(c => c.Phase));
+    }
+
+    [Fact]
+    public async Task Delete_rules_pack_refuses_while_lists_use_it_unless_told_to_clear_them()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: true);
+        var list = await user.CreateListAsync("Coven list", system: "wh40k");
+        var packId = (await mcp.CallOkAsync("create_rules_pack", new { gameSystemKey = "wh40k", name = "Pack" })).GetProperty("id").GetGuid();
+        await user.PutAsJsonAsync($"/api/lists/{list.Id}/rules-pack", new SetRulesPackRequest(packId)).AssertStatusAsync(HttpStatusCode.OK);
+
+        var refused = await mcp.CallAsync("delete_rules_pack", new { packId });
+        Assert.True(refused.IsError);
+        Assert.Contains("\"Coven list\"", refused.Text);
+        Assert.Contains("clearLists", refused.Text);
+        Assert.Equal(packId, (await user.GetListAsync(list.Id)).RulesPackId);
+
+        var deleted = await mcp.CallOkAsync("delete_rules_pack", new { packId, clearLists = true });
+
+        Assert.Equal(list.Id, Assert.Single(deleted.GetProperty("clearedLists").EnumerateArray()).GetProperty("id").GetGuid());
+        var cleared = await user.GetListAsync(list.Id);
+        Assert.Null(cleared.RulesPackId);
+        Assert.True(cleared.AiEdited);
+        await user.GetAsync($"/api/rules-packs/{packId}").AssertStatusAsync(HttpStatusCode.NotFound);
+
+        var unused = (await mcp.CallOkAsync("create_rules_pack", new { gameSystemKey = "wh40k", name = "Unused" })).GetProperty("id").GetGuid();
+        Assert.Empty((await mcp.CallOkAsync("delete_rules_pack", new { packId = unused })).GetProperty("clearedLists").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task Check_rules_pack_and_get_rules_pack_show_detachments()
+    {
+        var user = await api.NewUserAsync();
+        var mcp = await ConnectAsync(user, allowWrite: false);
+        var pack = await user.PostAsJsonAsync("/api/rules-packs", new RulesPackRequest("wh40k", "Pack",
+            Rules: [new("Cabal of Sorcerers"), new("Kindred Sorcery", Detachment: "Grand Coven"), new("Phalanx", Detachment: "Rubricae Phalanx")]))
+            .ReadAsync<RulesPackDto>(HttpStatusCode.Created);
+        var list = await user.CreateListAsync(system: "wh40k");
+        await user.PutAsJsonAsync($"/api/lists/{list.Id}", new ListFieldsRequest(list.Name, "wh40k", Detachments: [new("Grand Covin")])).AssertStatusAsync(HttpStatusCode.OK);
+        await user.PutAsJsonAsync($"/api/lists/{list.Id}/rules-pack", new SetRulesPackRequest(pack.Id)).AssertStatusAsync(HttpStatusCode.OK);
+
+        var check = await mcp.CallOkAsync("check_rules_pack", new { listId = list.Id });
+        var only = await mcp.CallOkAsync("get_rules_pack", new { packId = pack.Id, detachment = "grand coven" });
+
+        var warning = check.GetProperty("warnings")[0];
+        Assert.Equal(("list-only", "Grand Coven"), (warning.GetProperty("kind").GetString(), warning.GetProperty("suggestion").GetString()));
+        Assert.Equal(["Cabal of Sorcerers", "Kindred Sorcery"], only.GetProperty("rules").EnumerateArray().Select(r => r.GetProperty("name").GetString()));
+        Assert.Equal(2, only.GetProperty("detachmentsUsed").GetArrayLength());
+        Assert.True((await user.GetListAsync(list.Id)).AiRead);
+    }
 
     private sealed record ToolCall(bool IsError, string Text);
 

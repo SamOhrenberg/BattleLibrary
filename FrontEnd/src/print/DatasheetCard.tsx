@@ -3,7 +3,25 @@ import { weaponColumns, type GameSystem } from '../lib/gameSystems'
 import type { ListEntry } from '../lib/lists'
 import { plural, splitLead, wargearLines, type PrintRow } from './units'
 
-export function DatasheetCard({ row, system, usesPoints, ledBy }: { row: PrintRow; system: GameSystem; usesPoints: boolean; ledBy: string[] }) {
+// Text kept in the list's rules packs, by name.
+export interface PackText {
+  ability: (name: string) => string | null
+  enhancement: (name: string) => string | null
+}
+
+export function DatasheetCard({
+  row,
+  system,
+  usesPoints,
+  ledBy,
+  packText,
+}: {
+  row: PrintRow
+  system: GameSystem
+  usesPoints: boolean
+  ledBy: string[]
+  packText: PackText
+}) {
   const e: ListEntry = row.entry
   const sheet = e.datasheet
   const meta = [
@@ -15,9 +33,11 @@ export function DatasheetCard({ row, system, usesPoints, ledBy }: { row: PrintRo
       ? `${system.enhancementLabel}: ${e.enhancements.map((x) => `${x.name}${x.points != null ? ` (${x.points})` : ''}`).join(', ')}`
       : null,
   ].filter(Boolean)
-  const plain = (sheet?.abilities ?? []).filter((a) => a.name && !a.text)
-  const full = (sheet?.abilities ?? []).filter((a) => a.text)
-  const enhText = e.enhancements.filter((x) => x.text)
+  // Pack-linked abilities print the pack rule's text.
+  const abilities = (sheet?.abilities ?? []).map((a) => (a.fromPack ? { ...a, text: packText.ability(a.name) } : a))
+  const plain = abilities.filter((a) => a.name && !a.text)
+  const full = abilities.filter((a) => a.text)
+  const enhText = e.enhancements.map((x) => ({ ...x, text: x.text || packText.enhancement(x.name) })).filter((x) => x.text)
 
   return (
     <article className="pd-card">
@@ -95,7 +115,20 @@ function labelsOf(lists: DatasheetStat[][], defaults: string[]): string[] {
   return out
 }
 
-function Stats({ lines, system }: { lines: { name: string; stats: DatasheetStat[] }[]; system: GameSystem }) {
+type StatLine = { name: string; stats: DatasheetStat[] }
+
+const statKey = (l: StatLine) =>
+  l.stats
+    .map((s) => `${s.label.toLowerCase()}=${s.value.trim().toLowerCase()}`)
+    .sort()
+    .join('|')
+
+// An unnamed line that repeats a named line adds nothing.
+const dropRepeats = (lines: StatLine[]) =>
+  lines.filter((l) => l.name || !lines.some((o) => o.name && statKey(o) === statKey(l)))
+
+function Stats({ lines: all, system }: { lines: StatLine[]; system: GameSystem }) {
+  const lines = dropRepeats(all)
   const labels = labelsOf(
     lines.map((l) => l.stats),
     system.unitStats,

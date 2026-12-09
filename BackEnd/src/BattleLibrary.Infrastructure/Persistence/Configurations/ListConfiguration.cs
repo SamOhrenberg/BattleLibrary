@@ -21,10 +21,9 @@ public sealed class ArmyListConfiguration : IEntityTypeConfiguration<ArmyList>
             .HasForeignKey(l => l.UserId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasOne<RulesPack>()
-            .WithMany()
-            .HasForeignKey(l => l.RulesPackId)
-            .OnDelete(DeleteBehavior.SetNull);
+        // A uuid[]: deleting a pack takes it out of these in code, not by foreign key.
+        builder.Property(l => l.RulesPackIds);
+        builder.Property(l => l.GameMode).HasMaxLength(40);
 
         builder.HasMany(l => l.Entries)
             .WithOne(e => e.ArmyList)
@@ -88,12 +87,28 @@ public sealed class RulesPackConfiguration : IEntityTypeConfiguration<RulesPack>
         builder.Property(p => p.GameSystemKey).IsRequired().HasMaxLength(100);
         builder.Property(p => p.Name).IsRequired().HasMaxLength(120);
         builder.Property(p => p.Legend).HasMaxLength(400);
+        builder.OwnsOne(p => p.Source, s => s.ToJson());
+        builder.OwnsMany(p => p.Detachments, d =>
+        {
+            d.ToJson();
+            d.OwnsOne(x => x.Source);
+        });
         builder.OwnsMany(p => p.Rules, r =>
         {
             r.ToJson();
             r.OwnsMany(x => x.Rows);
+            r.OwnsOne(x => x.Source);
         });
-        builder.OwnsMany(p => p.Stratagems, s => s.ToJson());
+        builder.OwnsMany(p => p.Stratagems, s =>
+        {
+            s.ToJson();
+            s.OwnsOne(x => x.Source);
+        });
+        builder.OwnsMany(p => p.Enhancements, e =>
+        {
+            e.ToJson();
+            e.OwnsOne(x => x.Source);
+        });
         builder.OwnsMany(p => p.Checklist, c => c.ToJson());
         builder.HasIndex(p => new { p.UserId, p.GameSystemKey });
 

@@ -28,6 +28,8 @@ public static partial class ListEndpoints
         group.MapDelete("/{id:guid}", DeleteList);
         group.MapPost("/{id:guid}/featured", SetFeatured);
         group.MapPut("/{id:guid}/rules-pack", SetRulesPack);
+        group.MapPut("/{id:guid}/rules-packs", SetRulesPacks);
+        group.MapGet("/{id:guid}/rules-pack/check", CheckRulesPack);
         group.MapPost("/{id:guid}/forces", AddForce);
         group.MapPut("/{id:guid}/forces/{forceId:guid}", RenameForce);
         group.MapDelete("/{id:guid}/forces/{forceId:guid}", RemoveForce);
@@ -104,7 +106,7 @@ public static partial class ListEndpoints
         // A pack belongs to one game system.
         if (list.GameSystemKey != system)
         {
-            list.RulesPackId = null;
+            list.RulesPackIds = [];
         }
         return await Save(db, list, principal, ct);
     }
@@ -161,7 +163,8 @@ public static partial class ListEndpoints
             Detachments = [.. source.Detachments.Select(d => d.Copy())],
             PointsLimit = source.PointsLimit,
             Notes = source.Notes,
-            RulesPackId = source.RulesPackId,
+            RulesPackIds = [.. source.RulesPackIds],
+            GameMode = source.GameMode,
             AiEdited = source.AiEdited || McpSetup.IsAssistant(principal),
             AiRead = source.AiRead || McpSetup.IsAssistant(principal),
             Forces = [.. forceBySource.Values],
@@ -492,6 +495,7 @@ public static partial class ListEndpoints
         list.Detachments = Detachments(request.Detachments);
         list.PointsLimit = request.PointsLimit;
         list.Notes = Clip(request.Notes, 4000);
+        list.GameMode = Clip(request.GameMode, 40);
     }
 
     private static IResult? ApplyEntryFields(ArmyList list, ListEntry entry, EntryFieldsRequest request)
@@ -625,7 +629,8 @@ public static partial class ListEndpoints
         return new ArmyListDto(
             list.Id, list.Name, list.GameSystemKey, list.FactionName,
             [.. (list.Detachments ?? []).Select(d => new DetachmentDto(d.Name, d.Points, d.Rules))], list.PointsLimit, list.Notes,
-            Total(list), list.Featured, list.AiEdited, list.AiRead, forces, list.UpdatedAt, entries, list.RulesPackId);
+            Total(list), list.Featured, list.AiEdited, list.AiRead, forces, list.UpdatedAt, entries,
+            list.RulesPackIds.Count > 0 ? list.RulesPackIds[0] : null, list.RulesPackIds, list.GameMode);
     }
 
     private static IResult Problem(string field, string message) =>

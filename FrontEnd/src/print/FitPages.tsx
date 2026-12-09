@@ -54,6 +54,10 @@ export function FitPages({ sheet, paper, zoom }: { sheet: SheetContent; paper: P
 
   // A hair under the paper height so a full page never spills a blank one.
   const pageStyle = { width: `${paper.width}in`, height: `calc(${paper.height}in - 2px)` }
+  // Previews shrink with a transform rather than CSS zoom: zoomed text lays out
+  // taller than measured, and transforms keep the full-size layout.
+  const frameStyle = { width: `calc(${paper.width}in * ${zoom})`, height: `calc((${paper.height}in - 2px) * ${zoom})` }
+  const scaleStyle = { transform: `scale(${zoom})` }
   const cols = { gridTemplateColumns: `repeat(${sheet.columns}, minmax(0, 1fr))` }
   const pages = fit?.pages ?? []
 
@@ -90,8 +94,8 @@ export function FitPages({ sheet, paper, zoom }: { sheet: SheetContent; paper: P
 
       {fit &&
         pages.map((page, p) => (
-          <div className="ps-zoom" style={{ zoom }} key={p}>
-            <div className={`ps-page ${sheet.className}`} style={{ ...pageStyle, ['--fs' as string]: fit.fs }}>
+          <div className="ps-zoom" style={frameStyle} key={p}>
+            <div className={`ps-page ${sheet.className}`} style={{ ...pageStyle, ...scaleStyle, ['--fs' as string]: fit.fs }}>
               <div className="ps-head-wrap">{sheet.header}</div>
               <div className="ps-cols" style={cols}>
                 {page.map((col, c) => (

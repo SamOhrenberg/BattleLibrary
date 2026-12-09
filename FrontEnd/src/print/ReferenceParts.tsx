@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { phaseLabel, type PackRule, type Stratagem } from '../lib/rulesPacks'
+import { limitLabel, phaseLabel, turnLabel, type PackRule, type Stratagem } from '../lib/rulesPacks'
 import type { CheckPhase, LookupRow } from './reference'
 import { splitLead } from './units'
 
@@ -64,7 +64,7 @@ export function RuleBlock({ rule }: { rule: PackRule }) {
   const tight = rule.rows.every((r) => (r[0] ?? '').length <= 30)
   const title = [rule.kind, rule.name].filter(Boolean).join(': ')
   return (
-    <RefSection title={title || 'Rule'} aside={rule.summary}>
+    <RefSection title={title || 'Rule'} aside={[rule.summary, rule.usage].filter(Boolean).join(' · ') || null}>
       {rule.text && <p className="pr-text">{rule.text}</p>}
       {rule.steps.length > 0 && (
         <ol className="pr-steps">
@@ -172,6 +172,7 @@ export function StratagemHead({ aside }: { aside: string | null }) {
 
 export function StratagemRow({ s, first, last }: { s: Stratagem; first: boolean; last: boolean }) {
   const when = [s.when, s.target].filter(Boolean).join(' · ')
+  const timing = [turnLabel(s.turn), limitLabel(s.limit)].filter(Boolean).join(' · ')
   return (
     <div className={`pr-body pr-strat-row${first ? ' pr-first' : ''}${last ? ' pr-last' : ''}`}>
       <table className="pr-table pr-strat">
@@ -181,15 +182,32 @@ export function StratagemRow({ s, first, last }: { s: Stratagem; first: boolean;
             <td className="pr-nm">
               {s.name}
               {s.type && <span className="pr-sub">{s.type}</span>}
+              {timing && <span className="pr-sub">{timing}</span>}
             </td>
             <td>{s.cp && <span className="pr-cp">{s.cp}</span>}</td>
             <td>{when}</td>
             <td>
               <Lead line={s.effect ?? ''} />
+              {s.restrictions && (
+                <span className="pr-sub">
+                  <b>Restrictions:</b> {s.restrictions}
+                </span>
+              )}
             </td>
           </tr>
         </tbody>
       </table>
+    </div>
+  )
+}
+
+// Where the packs came from and when they last changed.
+export function Sources({ lines }: { lines: string[] }) {
+  return (
+    <div className="pr-src">
+      {lines.map((l, i) => (
+        <p key={i}>{l}</p>
+      ))}
     </div>
   )
 }

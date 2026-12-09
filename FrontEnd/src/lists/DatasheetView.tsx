@@ -23,6 +23,7 @@ export function DatasheetView({ sheet, systemKey }: { sheet: Datasheet; systemKe
             <p className="dsv-ability" key={i}>
               {a.name && <b>{a.name}{a.text ? ': ' : ''}</b>}
               {a.text}
+              {a.fromPack && <span className="dsv-from-pack"> (rules pack)</span>}
             </p>
           ))}
         </div>

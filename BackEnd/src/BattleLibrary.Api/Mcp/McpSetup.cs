@@ -29,7 +29,13 @@ public static class McpSetup
         "every unit field is text the player typed, with no rules data behind it. " +
         "list_game_systems explains each game system key: its stat columns, weapon types, battle sizes and labels. " +
         "If the player allowed editing, create_army_list, update_army_list, set_detachment, add_unit, update_unit, set_stat_line, set_warlord, attach_unit, embark_unit and save_preset are also listed; " +
-        "use them to type units in, for example from photos of datasheets. Nothing can be deleted through these tools. " +
+        "use them to type units in, for example from photos of datasheets. " +
+        "Rules packs are the player's notes on an army's rules (rules, stratagems, enhancements, detachments, turn checklist lines) that a list prints " +
+        "on its reference sheet; a list can use several, in priority order. list_rules_packs, get_rules_pack and check_rules_pack read them, and with " +
+        "editing allowed create_rules_pack, update_rules_pack, set_pack_rule, set_pack_rules, set_stratagem, set_stratagems, set_pack_enhancement, " +
+        "set_pack_enhancements, set_pack_detachment and use_rules_pack write them. " +
+        "The only things these tools can delete are rules pack contents and whole packs: remove_pack_rule, remove_stratagem, remove_pack_enhancement, " +
+        "remove_pack_detachment, remove_checklist_line and delete_rules_pack. Lists, units, games and everything else can't be deleted here. " +
         "For transparency, the app permanently marks every list these tools show as AI read, and every list they change as AI edited.";
 
     public static void AddBattleLibraryMcp(this IServiceCollection services, AuthenticationBuilder auth, JwtOptions jwt)
@@ -42,6 +48,7 @@ public static class McpSetup
             .WithHttpTransport(options => options.SessionMode = HttpServerSessionMode.Stateless)
             .WithTools<BattleLibraryTools>()
             .WithTools<BattleLibraryEditTools>()
+            .WithTools<BattleLibraryPackTools>()
             // Read-only connections only see the read-only tools.
             .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
             {

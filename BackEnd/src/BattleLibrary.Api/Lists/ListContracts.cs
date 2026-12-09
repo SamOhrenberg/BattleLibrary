@@ -8,7 +8,9 @@ public sealed record ListFieldsRequest(
     string? FactionName = null,
     IReadOnlyList<DetachmentDto>? Detachments = null,
     int? PointsLimit = null,
-    string? Notes = null);
+    string? Notes = null,
+    // Free text, e.g. "Boarding Actions"; blank is standard play.
+    string? GameMode = null);
 
 // A detachment: points add to the list's total; rules are free text.
 public sealed record DetachmentDto(string Name, int? Points = null, string? Rules = null);
@@ -50,7 +52,8 @@ public sealed record WeaponDto(
     string? CarriedBy = null);
 
 // Phase is a phase name or "Any", for the reference sheet's turn checklist.
-public sealed record AbilityDto(string Name, string? Text = null, string? Phase = null);
+// FromPack: the text is the list's rules pack rule with this name, not a copy.
+public sealed record AbilityDto(string Name, string? Text = null, string? Phase = null, bool FromPack = false);
 
 // The same shape is read and written; null lists count as empty.
 public sealed record DatasheetDto(
@@ -139,13 +142,24 @@ public sealed record ArmyListDto(
     IReadOnlyList<ListForceDto> Forces,
     DateTimeOffset UpdatedAt,
     IReadOnlyList<ListEntryDto> Entries,
-    Guid? RulesPackId = null);
+    // The first of RulesPackIds, for callers that know one pack per list.
+    Guid? RulesPackId = null,
+    // The owner's rules packs for the reference sheet, in priority order.
+    IReadOnlyList<Guid>? RulesPackIds = null,
+    string? GameMode = null);
 
-// Picks the owner's rules pack for a list's reference sheet; null clears it.
+// Sets the list to just this pack; null clears its packs.
 public sealed record SetRulesPackRequest(Guid? RulesPackId);
 
+// The list's packs in priority order; empty clears them.
+public sealed record SetRulesPacksRequest(IReadOnlyList<Guid>? RulesPackIds);
+
+// Where rules were copied from. All blank clears it.
+public sealed record SourceDto(string? Name = null, string? Url = null, DateOnly? Retrieved = null, string? Version = null);
+
 // A rules pack's fields. The game system is set on create and kept after that.
-// Lists replace the pack's current ones whole; null counts as empty.
+// Rules, stratagems, checklist and lookups replace the pack's whole; null counts
+// as empty. Source, detachments and enhancements left null stay as they are.
 public sealed record RulesPackRequest(
     string? GameSystemKey,
     string? Name,
@@ -153,10 +167,15 @@ public sealed record RulesPackRequest(
     IReadOnlyList<PackRuleDto>? Rules = null,
     IReadOnlyList<StratagemDto>? Stratagems = null,
     IReadOnlyList<ChecklistLineDto>? Checklist = null,
-    IReadOnlyList<string>? LookupKeywords = null);
+    IReadOnlyList<string>? LookupKeywords = null,
+    SourceDto? Source = null,
+    IReadOnlyList<PackDetachmentDto>? Detachments = null,
+    IReadOnlyList<PackEnhancementDto>? Enhancements = null);
 
-// Detachment limits a rule or stratagem to lists with that detachment; phase is
-// a phase name or "Any" and puts it on the turn checklist. Rows are table cells.
+// Detachment limits an item to lists with that detachment and game modes to
+// lists in one of those modes; phase is a phase name or "Any" and puts it on the
+// turn checklist. Use is "sheet" (the default) or "building": shown while
+// building a list, never printed. Rows are table cells.
 public sealed record PackRuleDto(
     string Name,
     string? Kind = null,
@@ -167,8 +186,15 @@ public sealed record PackRuleDto(
     IReadOnlyList<string>? Steps = null,
     IReadOnlyList<string>? Columns = null,
     IReadOnlyList<IReadOnlyList<string>>? Rows = null,
-    string? Note = null);
+    string? Note = null,
+    string? Usage = null,
+    string? Use = null,
+    IReadOnlyList<string>? GameModes = null,
+    SourceDto? Source = null);
 
+// Phase is the first of Phases, for callers that know one; Phases wins when both
+// are given. Turn: yours, opponents or either. Limit: once per phase, turn,
+// round or battle.
 public sealed record StratagemDto(
     string Name,
     string? Type = null,
@@ -177,9 +203,38 @@ public sealed record StratagemDto(
     string? Phase = null,
     string? When = null,
     string? Target = null,
-    string? Effect = null);
+    string? Effect = null,
+    IReadOnlyList<string>? Phases = null,
+    string? Turn = null,
+    string? Limit = null,
+    string? Restrictions = null,
+    IReadOnlyList<string>? GameModes = null,
+    SourceDto? Source = null);
 
-public sealed record ChecklistLineDto(string Phase, string Text);
+public sealed record ChecklistLineDto(string Phase, string Text, string? Detachment = null, IReadOnlyList<string>? GameModes = null);
+
+// CantCombineWith names detachments or tags a list can't take alongside it.
+public sealed record PackDetachmentDto(
+    string Name,
+    int? Points = null,
+    IReadOnlyList<string>? Tags = null,
+    IReadOnlyList<string>? CantCombineWith = null,
+    IReadOnlyList<string>? GameModes = null,
+    string? Note = null,
+    SourceDto? Source = null);
+
+// Bearer is the restriction as printed; BearerKeywords are what a bearer's
+// datasheet needs, for warnings only.
+public sealed record PackEnhancementDto(
+    string Name,
+    int? Points = null,
+    string? Detachment = null,
+    string? Bearer = null,
+    IReadOnlyList<string>? BearerKeywords = null,
+    string? Effect = null,
+    bool Upgrade = false,
+    IReadOnlyList<string>? GameModes = null,
+    SourceDto? Source = null);
 
 public sealed record RulesPackDto(
     Guid Id,
@@ -192,4 +247,28 @@ public sealed record RulesPackDto(
     IReadOnlyList<string> LookupKeywords,
     // How many of the owner's lists use it.
     int ListCount,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    // Every detachment named by its items or declared, in first-use order.
+    IReadOnlyList<DetachmentUseDto>? DetachmentsUsed = null,
+    SourceDto? Source = null,
+    IReadOnlyList<PackDetachmentDto>? Detachments = null,
+    IReadOnlyList<PackEnhancementDto>? Enhancements = null);
+
+// A detachment a pack names, spelled as first written, with how many items it has.
+public sealed record DetachmentUseDto(string Name, int Rules, int Stratagems, int Enhancements, bool Declared);
+
+public sealed record NamedRefDto(Guid Id, string Name);
+
+// What deleting a pack did: the lists that used it no longer do.
+public sealed record DeletedPackDto(Guid Id, string Name, IReadOnlyList<NamedRefDto> ClearedLists);
+
+// One thing worth a look when a list and its packs don't line up; never blocks a
+// save. Subject is what it's about: a detachment, item, unit or enhancement name.
+public sealed record PackWarningDto(string Kind, string Subject, string? Suggestion, string Message);
+
+public sealed record RulesPackCheckDto(
+    Guid ListId,
+    IReadOnlyList<NamedRefDto> Packs,
+    IReadOnlyList<string> ListDetachments,
+    IReadOnlyList<DetachmentUseDto> PackDetachments,
+    IReadOnlyList<PackWarningDto> Warnings);

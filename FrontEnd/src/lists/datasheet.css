@@ -240,6 +240,7 @@
   font-size: 0.85rem;
 }
 .pack-intro { margin-bottom: 12px; }
+.pack-miss { color: var(--warn); margin-top: 4px; }
 .pack-pair {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -249,3 +250,39 @@
 .ds-row .pack-phase { flex: 0 0 auto; max-width: 42%; }
 .pack-field-row { display: flex; gap: 6px; align-items: center; }
 .pack-field-row select { flex: 1 1 auto; min-width: 0; }
+
+/* A chosen rules pack: name, move up, edit, remove. */
+.pack-chip { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.pack-chip-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+
+/* Pack rules that apply while building, never printed. */
+.panel.build-rules { display: block; min-height: 0; padding: 10px 12px; margin-bottom: 12px; }
+.build-rules summary { cursor: pointer; font-weight: 600; display: flex; gap: 8px; align-items: baseline; }
+.build-rule { margin-top: 10px; }
+.build-rule h4 { margin: 0 0 4px; font-size: 0.95rem; }
+.build-rule p, .build-rule ol { margin: 4px 0; }
+.build-rule table { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
+.build-rule th, .build-rule td { border: 1px solid var(--border); padding: 4px 6px; text-align: left; vertical-align: top; }
+
+/* Optional pack item fields. */
+.pack-more { margin-top: 4px; }
+.pack-more summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; padding: 4px 0; }
+.pack-more[open] { display: flex; flex-direction: column; gap: 6px; }
+.pack-check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
+.pack-check input { width: auto; }
+.pack-phases { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pack-phases > span { font-size: 0.85rem; color: var(--muted); width: 100%; }
+.pack-line-det { flex: 1 1 100%; }
+.pack-chip-btn {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pack-chip-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.dsv-from-pack { color: var(--muted); font-size: 0.85em; }

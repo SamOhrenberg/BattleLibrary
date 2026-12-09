@@ -74,7 +74,7 @@ public sealed class BattleLibraryTools
     }
 
     [McpServerTool(Name = "list_rules_packs", Title = "List my rules packs", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("The player's rules packs: their own notes on an army's rules for one game system (army and detachment rules, stratagems, turn checklist lines and quick lookup keywords), which their lists pick for the printed reference sheet. Each comes with its full contents and how many lists use it. An army list's rulesPackId names the pack it uses.")]
+    [Description("The player's rules packs: their own notes on an army's rules for one game system (army and detachment rules, stratagems, enhancements, detachments, turn checklist lines and quick lookup keywords), which their lists pick for the printed reference sheet. Each comes with its full contents and how many lists use it. An army list's rulesPackIds name the packs it uses, in priority order; rulesPackId is the first.")]
     public static async Task<string> ListRulesPacks(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("Only packs for this game system key, from list_game_systems.")] string? gameSystemKey = null,
@@ -82,12 +82,47 @@ public sealed class BattleLibraryTools
         Unwrap(await ListEndpoints.GetRulesPacks(gameSystemKey, Principal(context), db, ct));
 
     [McpServerTool(Name = "get_rules_pack", Title = "Get a rules pack", ReadOnly = true, Idempotent = true, OpenWorld = false)]
-    [Description("One of the player's rules packs in full: rules (kind, name, detachment, summary, phase, text, steps, table columns and rows, note), stratagems (name, type, CP, detachment, phase, when, target, effect), checklist lines, lookup keywords and legend.")]
+    [Description("One of the player's rules packs in full: source, declared detachments, rules (kind, name, detachment, summary, usage, use, phase, text, steps, " +
+        "table columns and rows, note, game modes, source), stratagems (name, type, CP, detachment, phases, turn, limit, when, target, effect, restrictions, game modes, " +
+        "source), enhancements (name, points, detachment, bearer, bearer keywords, effect, upgrade, game modes, source), checklist lines, lookup keywords and legend. " +
+        "detachmentsUsed lists every detachment name it declares or its items use, with how many of each. Give a detachment to see only its items and those for every list.")]
     public static async Task<string> GetRulesPack(
         RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
         [Description("The pack id, from list_rules_packs or an army list's rulesPackId.")] Guid packId,
-        CancellationToken ct = default) =>
-        Unwrap(await ListEndpoints.GetRulesPack(packId, Principal(context), db, ct));
+        [Description("Only rules and stratagems for this detachment, plus those for every list. Matched ignoring case, spacing and curly quotes.")] string? detachment = null,
+        CancellationToken ct = default)
+    {
+        var pack = (RulesPackDto)Value(await ListEndpoints.GetRulesPack(packId, Principal(context), db, ct))!;
+        if (string.IsNullOrWhiteSpace(detachment))
+        {
+            return Serialize(pack);
+        }
+        bool Shown(string? d) => PackNames.Key(d).Length == 0 || PackNames.Same(d, detachment);
+        return Serialize(pack with
+        {
+            Rules = [.. pack.Rules.Where(r => Shown(r.Detachment))],
+            Stratagems = [.. pack.Stratagems.Where(s => Shown(s.Detachment))],
+            Enhancements = [.. (pack.Enhancements ?? []).Where(e => Shown(e.Detachment))],
+            Checklist = [.. pack.Checklist.Where(c => Shown(c.Detachment))],
+        });
+    }
+
+    [McpServerTool(Name = "check_rules_pack", Title = "Check a list's detachments against its rules pack", ReadOnly = true, Idempotent = true, OpenWorld = false)]
+    [Description("Compares an army list with its rules packs, matching names ignoring case, spacing and curly quotes. Nothing here blocks anything; each warning " +
+        "has a kind, a subject, an optional suggestion and a message. Kinds: list-only (the list takes a detachment its packs have nothing for), pack-only (pack " +
+        "items for a detachment this list doesn't take; normal when a pack serves several lists), spelling (two names a typo apart), duplicate (the same item in " +
+        "two packs; the first pack's prints), undeclared (an item names a detachment the packs don't declare), cant-combine, detachment-points, " +
+        "enhancement-detachment, enhancement-points, enhancement-bearer (a unit's enhancement against the pack's), ability-missing (an ability taking its text " +
+        "from the pack names no pack rule) and could-reference (an ability repeats a pack rule word for word).")]
+    public static async Task<string> CheckRulesPack(
+        RequestContext<CallToolRequestParams> context, BattleLibraryDbContext db,
+        [Description("The list id, from list_army_lists.")] Guid listId,
+        CancellationToken ct = default)
+    {
+        var check = (RulesPackCheckDto)Value(await ListEndpoints.CheckRulesPack(listId, Principal(context), db, ct))!;
+        await MarkReadAsync(db, [check.ListId], ct);
+        return Serialize(check);
+    }
 
     [McpServerTool(Name = "list_game_systems", Title = "List game systems", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("The game systems defined on this instance, which every list and game names by key: display name, unit stat columns, weapon types and their columns, battle sizes and their points caps, whether games use points, round phases and count, and the labels the system uses (e.g. Operative for Unit).")]

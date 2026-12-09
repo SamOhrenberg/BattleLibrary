@@ -5,7 +5,7 @@ import { weaponColumns, type GameSystem } from '../lib/gameSystems'
 export interface SheetDraft {
   statLines: { name: string; stats: DatasheetStat[] }[]
   weapons: WeaponDraft[]
-  abilities: { name: string; text: string; phase: string }[]
+  abilities: { name: string; text: string; phase: string; fromPack?: boolean }[]
   keywords: string
   factionKeywords: string
   enhancements: { name: string; points: string; text: string }[]
@@ -47,7 +47,7 @@ export function sheetDraftFrom(sheet: Datasheet | null | undefined, enhancements
       keywords: w.keywords.join(', '),
       carriedBy: w.carriedBy ?? '',
     })),
-    abilities: (sheet?.abilities ?? []).map((a) => ({ name: a.name, text: a.text ?? '', phase: a.phase ?? '' })),
+    abilities: (sheet?.abilities ?? []).map((a) => ({ name: a.name, text: a.text ?? '', phase: a.phase ?? '', fromPack: !!a.fromPack })),
     keywords: (sheet?.keywords ?? []).join(', '),
     factionKeywords: (sheet?.factionKeywords ?? []).join(', '),
     enhancements: enhancements.map((e) => ({ name: e.name, points: e.points == null ? '' : String(e.points), text: e.text ?? '' })),
@@ -74,7 +74,7 @@ export function sheetFromDraft(d: SheetDraft): Datasheet | null {
       })),
     abilities: d.abilities
       .filter((a) => a.name.trim() || a.text.trim())
-      .map((a) => ({ name: a.name.trim(), text: a.text.trim() || null, phase: a.phase || null })),
+      .map((a) => ({ name: a.name.trim(), text: a.fromPack ? null : a.text.trim() || null, phase: a.phase || null, fromPack: !!a.fromPack })),
     keywords: splitKeywords(d.keywords),
     factionKeywords: splitKeywords(d.factionKeywords),
   }

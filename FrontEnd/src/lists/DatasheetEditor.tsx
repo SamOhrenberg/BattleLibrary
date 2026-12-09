@@ -176,14 +176,26 @@ export function DatasheetEditor({ system, draft, onChange }: Props) {
               />
               <RemoveButton label="Remove ability" onClick={() => patch({ abilities: dropAt(draft.abilities, i) })} />
             </div>
-            <textarea
-              rows={3}
-              value={a.text}
-              maxLength={3000}
-              placeholder="What it does"
-              aria-label="Ability text"
-              onChange={(ev) => patch({ abilities: setAt(draft.abilities, i, { ...a, text: ev.target.value }) })}
-            />
+            {a.fromPack ? (
+              <p className="pack-hint">Prints the text of the rules pack rule with this name, so it's kept in one place.</p>
+            ) : (
+              <textarea
+                rows={3}
+                value={a.text}
+                maxLength={3000}
+                placeholder="What it does"
+                aria-label="Ability text"
+                onChange={(ev) => patch({ abilities: setAt(draft.abilities, i, { ...a, text: ev.target.value }) })}
+              />
+            )}
+            <label className="pack-check">
+              <input
+                type="checkbox"
+                checked={!!a.fromPack}
+                onChange={(ev) => patch({ abilities: setAt(draft.abilities, i, { ...a, fromPack: ev.target.checked }) })}
+              />
+              Text from rules pack
+            </label>
             <PhasePick
               system={system}
               value={a.phase}
