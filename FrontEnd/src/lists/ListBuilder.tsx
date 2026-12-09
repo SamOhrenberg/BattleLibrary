@@ -22,7 +22,17 @@ import {
   type ListEntry,
 } from '../lib/lists'
 import { createPreset, deletePreset, getPresets, type UnitPreset } from '../lib/presets'
-import { checkRulesPacks, forDetachments, forMode, getRulesPacks, mergePacks, type PackWarning, type RulesPack } from '../lib/rulesPacks'
+import {
+  checkRulesPacks,
+  forDetachments,
+  forMode,
+  getRulesPacks,
+  mergePacks,
+  packKey,
+  type PackDetachment,
+  type PackWarning,
+  type RulesPack,
+} from '../lib/rulesPacks'
 import { useTour } from '../onboarding/TourContext'
 import { useToast } from '../ui/Toast'
 import { OverflowMenu } from '../ui/OverflowMenu'
@@ -31,6 +41,7 @@ import { PlayView } from './PlayView'
 import { PrintView } from '../print/PrintView'
 import { UnitForm, type UnitFormResult } from './UnitForm'
 import { RulesPackEditor } from './RulesPackEditor'
+import { OTHER_DETACHMENT, PackDetachmentCard } from './PackDetachmentCard'
 import { entryTree, itemEntries, itemIds, type EntryItem } from './entryTree'
 import { AiTags } from '../ui/AiTags'
 import './datasheet.css'
@@ -45,6 +56,8 @@ interface DetachmentDraft {
   name: string
   points: string
   rules: string
+  // Typed in rather than picked from the list's packs.
+  custom?: boolean
 }
 
 interface Details {
@@ -71,6 +84,9 @@ const detailsOf = (l: ArmyList): Details => ({
   notes: l.notes ?? '',
   gameMode: l.gameMode ?? '',
 })
+
+// The save key and request ignore the draft-only custom flag.
+const savedKey = (d: Details) => JSON.stringify({ ...d, detachments: d.detachments.map(({ custom: _, ...x }) => x) })
 
 const toNumber = (s: string) => {
   const n = parseInt(s, 10)
@@ -101,7 +117,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
   const [showDetails, setShowDetails] = useState(false)
   const [highlightId, setHighlightId] = useState<string | null>(null)
   const [renamingForce, setRenamingForce] = useState<{ id: string; name: string } | null>(null)
-  const lastSaved = useRef(JSON.stringify(detailsOf(initial)))
+  const lastSaved = useRef(savedKey(detailsOf(initial)))
   const nameRef = useRef<HTMLTextAreaElement>(null)
 
   // Grows the name field to fit its wrapped text.
@@ -168,7 +184,7 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
 
   // Saves the list-level fields when any changed since the last save.
   async function saveDetails(next: Details = details) {
-    const key = JSON.stringify(next)
+    const key = savedKey(next)
     if (key === lastSaved.current) return
     lastSaved.current = key
     const saved = await run(() =>
@@ -551,6 +567,32 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
     void saveDetails(next)
   }
 
+  // With declared detachments in its packs, a list picks from them and takes their points.
+  const packDetachment = (name: string): PackDetachment | undefined =>
+    packKey(name) ? packSet.detachments.find((x) => packKey(x.name) === packKey(name)) : undefined
+  const fromPack = (d: DetachmentDraft) => packSet.detachments.length > 0 && !d.custom && (!d.name.trim() || !!packDetachment(d.name))
+  const packPoints = (d: DetachmentDraft) => packDetachment(d.name)?.points?.toString() ?? ''
+  const pickDetachment = (i: number, value: string) => {
+    if (value === OTHER_DETACHMENT) {
+      setDetachment(i, { name: '', points: '', rules: '', custom: true })
+      return
+    }
+    const picked = packDetachment(value)
+    changeDetachments(
+      details.detachments.map((x, j) =>
+        j === i ? { name: picked?.name ?? '', points: picked?.points?.toString() ?? '', rules: '' } : x,
+      ),
+    )
+  }
+
+  // Keeps picked detachments' points in step with their pack.
+  const stalePoints = details.detachments.some((d) => fromPack(d) && !!d.name.trim() && d.points !== packPoints(d))
+  useEffect(() => {
+    if (!stalePoints) return
+    changeDetachments(details.detachments.map((d) => (fromPack(d) && d.name.trim() ? { ...d, points: packPoints(d) } : d)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stalePoints])
+
   return (
     <section className="card builder-card">
       <div className="builder-bar">
@@ -646,49 +688,79 @@ export function ListBuilder({ initial, onBack, onDeleted }: Props) {
           </div>
           <div className="setup-field detachments-field">
             <span>{details.detachments.length > 1 ? `${system.detachmentLabel}s` : system.detachmentLabel}</span>
-            {details.detachments.map((d, i) => (
-              <div className="ds-card" key={i}>
-                <div className="ds-row">
-                  <input
-                    className="ds-grow"
-                    value={d.name}
-                    maxLength={200}
-                    placeholder="Name"
-                    aria-label={`${system.detachmentLabel} name`}
-                    onChange={(e) => setDetachment(i, { name: e.target.value })}
-                    onBlur={() => void saveDetails()}
-                  />
-                  <input
-                    className="ds-pts"
-                    inputMode="numeric"
-                    value={d.points}
-                    placeholder="Pts"
-                    aria-label={`${system.detachmentLabel} points`}
-                    onChange={(e) => setDetachment(i, { points: e.target.value.replace(/[^0-9]/g, '') })}
-                    onBlur={() => void saveDetails()}
-                  />
-                  {details.detachments.length > 1 && (
-                    <button
-                      type="button"
-                      className="icon-btn ds-x"
-                      aria-label={`Remove ${system.detachmentLabel.toLowerCase()}`}
-                      onClick={() => changeDetachments(details.detachments.filter((_, j) => j !== i))}
-                    >
-                      ×
-                    </button>
+            {details.detachments.map((d, i) =>
+              fromPack(d) ? (
+                <PackDetachmentCard
+                  key={i}
+                  draft={d}
+                  label={system.detachmentLabel}
+                  options={packSet.detachments.filter(
+                    (x) => packKey(x.name) === packKey(d.name) || (forMode(x, list.gameMode) && !details.detachments.some((o) => packKey(o.name) === packKey(x.name))),
                   )}
-                </div>
-                <textarea
-                  rows={3}
-                  value={d.rules}
-                  maxLength={4000}
-                  placeholder="Rules (optional)"
-                  aria-label={`${system.detachmentLabel} rules`}
-                  onChange={(e) => setDetachment(i, { rules: e.target.value })}
+                  rules={packSet.rules
+                    .filter((r) => r.use !== 'building' && !!packKey(d.name) && packKey(r.detachment) === packKey(d.name) && forMode(r, list.gameMode))
+                    .map((r) => r.name)}
+                  note={packDetachment(d.name)?.note ?? null}
+                  onPick={(v) => pickDetachment(i, v)}
+                  onRules={(rules) => setDetachment(i, { rules })}
                   onBlur={() => void saveDetails()}
+                  onRemove={details.detachments.length > 1 ? () => changeDetachments(details.detachments.filter((_, j) => j !== i)) : null}
                 />
-              </div>
-            ))}
+              ) : (
+                <div className="ds-card" key={i}>
+                  <div className="ds-row">
+                    <input
+                      className="ds-grow"
+                      value={d.name}
+                      maxLength={200}
+                      placeholder="Name"
+                      aria-label={`${system.detachmentLabel} name`}
+                      onChange={(e) => setDetachment(i, { name: e.target.value })}
+                      onBlur={() => void saveDetails()}
+                    />
+                    <input
+                      className="ds-pts"
+                      inputMode="numeric"
+                      value={d.points}
+                      placeholder="Pts"
+                      aria-label={`${system.detachmentLabel} points`}
+                      onChange={(e) => setDetachment(i, { points: e.target.value.replace(/[^0-9]/g, '') })}
+                      onBlur={() => void saveDetails()}
+                    />
+                    {packSet.detachments.length > 0 && (
+                      <button
+                        type="button"
+                        className="link-button"
+                        onClick={() =>
+                          changeDetachments(details.detachments.map((x, j) => (j === i ? { name: '', points: '', rules: '' } : x)))
+                        }
+                      >
+                        Pick
+                      </button>
+                    )}
+                    {details.detachments.length > 1 && (
+                      <button
+                        type="button"
+                        className="icon-btn ds-x"
+                        aria-label={`Remove ${system.detachmentLabel.toLowerCase()}`}
+                        onClick={() => changeDetachments(details.detachments.filter((_, j) => j !== i))}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={d.rules}
+                    maxLength={4000}
+                    placeholder="Rules (optional)"
+                    aria-label={`${system.detachmentLabel} rules`}
+                    onChange={(e) => setDetachment(i, { rules: e.target.value })}
+                    onBlur={() => void saveDetails()}
+                  />
+                </div>
+              ),
+            )}
             {details.detachments.length < 10 && (
               <button
                 type="button"

@@ -286,3 +286,6 @@
 }
 .pack-chip-btn.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .dsv-from-pack { color: var(--muted); font-size: 0.85em; }
+.pack-det-info { font-size: 0.9rem; color: var(--muted); }
+.pack-det-info p { margin: 0; }
+.pack-det-info p + p { margin-top: 4px; }
